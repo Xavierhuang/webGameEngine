@@ -10,7 +10,7 @@
  *   2. New rows in `error_events` over the last window must stay under a
  *      threshold.
  *
- * Sends through the same Resend integration as parental-consent email, so no
+ * Sends through the same LingCode Cloud integration as parental-consent email, so no
  * new provider. A cooldown file stops a persistent outage from mailing every
  * five minutes. Nothing here can break the app: it runs out of process.
  *
@@ -22,6 +22,7 @@
  */
 
 import fs from 'node:fs';
+import mail from '../lib/email/cloud.js';
 import mysql from 'mysql2/promise';
 
 const HEALTH_URL = process.env.ALERT_HEALTH_URL || 'http://127.0.0.1:3010/api/health';
@@ -79,30 +80,20 @@ function inCooldown() {
 }
 
 async function sendAlert(subject, text) {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!ALERT_EMAIL || !apiKey) {
-    console.error(`[alert] ${subject}\n${text}\n(ALERT_EMAIL or RESEND_API_KEY unset — not emailed)`);
+  if (!ALERT_EMAIL || !mail.isEmailConfigured()) {
+    console.error(`[alert] ${subject}\n${text}\n(ALERT_EMAIL or LingCode Cloud mail settings missing — not emailed)`);
     return;
   }
   if (inCooldown()) {
     console.log(`[alert] still in cooldown; not re-sending: ${subject}`);
     return;
   }
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: process.env.EMAIL_FROM || 'lingplay <noreply@lingcode.dev>',
-      to: [ALERT_EMAIL],
-      subject,
-      text,
-    }),
-  });
+  const response = await mail.sendEmail({ to: ALERT_EMAIL, subject, text });
   if (response.ok) {
     fs.writeFileSync(COOLDOWN_FILE, String(Date.now()));
     console.log(`[alert] sent: ${subject}`);
   } else {
-    console.error(`[alert] send failed: HTTP ${response.status}`);
+    console.error(`[alert] send failed: ${response.reason}`);
   }
 }
 

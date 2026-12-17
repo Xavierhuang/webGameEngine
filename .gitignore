@@ -63,8 +63,10 @@ public/uploads/models/
 *.dae
 
 # Bundled starter models — small, deterministic, generated from
-# tools/metal-starters. Keep them in-tree so the app ships with them.
+# tools/models. Keep them in-tree so the app ships with them.
 !public/models/starters/*.glb
+!public/models/props/*.glb
+!public/models/minion/minion.glb
 !public/models/red-metal-dragon.glb
 
 # metal-starters publication lock inodes — persistent by design (macOS

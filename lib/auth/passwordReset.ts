@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'crypto';
-import { query, queryOne } from '@/lib/mysql/server';
+import { queryOne, withTransaction, type TransactionConnection } from '@/lib/mysql/server';
+import type { RowDataPacket } from 'mysql2/promise';
 
 /**
  * Password reset via a single-use, expiring token.
@@ -20,30 +21,21 @@ export function hashToken(token: string): string {
  * Returns null when no such user exists — the caller must still respond as if
  * it succeeded, or this endpoint becomes an account-enumeration oracle.
  */
-export async function createResetRequest(email: string): Promise<string | null> {
-  const user = await queryOne<{ id: string }>(
-    'SELECT id FROM users WHERE email = ?',
-    [email.trim().toLowerCase()]
+export async function createResetRequest(email: string) {
+  const user = await queryOne<{ id: string; email: string }>(
+    'SELECT id, email FROM users WHERE email = ?', [email.trim().toLowerCase()],
   );
   if (!user) return null;
-
-  // Invalidate any outstanding tokens so only the newest link works.
-  await query('UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL', [
-    user.id,
-  ]);
-
   const token = randomBytes(32).toString('hex');
-  await query(
-    'INSERT INTO password_resets (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)',
-    [
-      randomUUID(),
-      user.id,
-      hashToken(token),
-      new Date(Date.now() + RESET_TTL_MINUTES * 60 * 1000),
-    ]
-  );
-
-  return token;
+  await withTransaction(async connection => {
+    await connection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [user.id]);
+    await connection.execute('UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL', [user.id]);
+    await connection.execute(
+      'INSERT INTO password_resets (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)',
+      [randomUUID(), user.id, hashToken(token), new Date(Date.now() + RESET_TTL_MINUTES * 60 * 1000)],
+    );
+  });
+  return { token, recipient: user.email };
 }
 
 export type ResetOutcome =
@@ -51,22 +43,17 @@ export type ResetOutcome =
   | { ok: false; reason: 'invalid' | 'expired' | 'used' };
 
 /** Validate a token and consume it. Single use. */
-export async function consumeResetToken(token: string): Promise<ResetOutcome> {
-  const row = await queryOne<{
-    id: string;
-    user_id: string;
-    used_at: Date | null;
-    expires_at: Date;
-  }>(
-    'SELECT id, user_id, used_at, expires_at FROM password_resets WHERE token_hash = ?',
-    [hashToken(token)]
+export async function consumeResetToken(token: string, connection: TransactionConnection): Promise<ResetOutcome> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    'SELECT id, user_id, used_at, expires_at FROM password_resets WHERE token_hash = ? FOR UPDATE',
+    [hashToken(token)],
   );
-
+  const row = rows[0];
   if (!row) return { ok: false, reason: 'invalid' };
   if (row.used_at) return { ok: false, reason: 'used' };
-  if (new Date(row.expires_at).getTime() < Date.now()) return { ok: false, reason: 'expired' };
+  if (new Date(row.expires_at).getTime() <= Date.now()) return { ok: false, reason: 'expired' };
 
-  await query('UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE id = ?', [row.id]);
+  await connection.execute('UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE id = ?', [row.id]);
   return { ok: true, userId: row.user_id };
 }
 

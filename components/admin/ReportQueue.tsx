@@ -5,22 +5,32 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, Trash2, ExternalLink } from 'lucide-react';
 
+interface PendingUpdate {
+  snapshotId: string;
+  projectId: string;
+  title: string;
+  revision: number;
+  createdAt: string;
+}
+
 interface ReportQueueProps {
   reports: any[];
   pending: any[];
+  /** New versions of already-public games waiting for review. */
+  updates?: PendingUpdate[];
 }
 
-export function ReportQueue({ reports, pending }: ReportQueueProps) {
+export function ReportQueue({ reports, pending, updates = [] }: ReportQueueProps) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const decide = async (projectId: string, action: 'approve' | 'reject') => {
-    setBusyId(projectId);
+  const decide = async (projectId: string, action: 'approve' | 'reject', snapshotId?: string) => {
+    setBusyId(snapshotId ?? projectId);
     try {
       const response = await fetch('/api/admin/moderation', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, action }),
+        body: JSON.stringify(snapshotId ? { snapshotId, action } : { projectId, action }),
       });
       if (response.ok) router.refresh();
     } finally {
@@ -117,6 +127,57 @@ export function ReportQueue({ reports, pending }: ReportQueueProps) {
           </ul>
         )}
       </section>
+
+      {updates.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Updates to public games
+          </h2>
+          <ul className="space-y-2">
+            {updates.map((update) => (
+              <li
+                key={update.snapshotId}
+                className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3"
+              >
+                <span className="min-w-0 truncate text-sm font-medium text-slate-800">
+                  {update.title}
+                  <span className="ml-2 text-xs font-normal text-slate-400">
+                    new version · {new Date(update.createdAt).toLocaleString()}
+                  </span>
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {/* Moderators see the live graph on /play, which is what
+                      this update contains. */}
+                  <Link
+                    href={`/play/${update.projectId}`}
+                    target="_blank"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    Play new version
+                  </Link>
+                  <button
+                    onClick={() => decide(update.projectId, 'approve', update.snapshotId)}
+                    disabled={busyId === update.snapshotId}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    <Check className="h-3 w-3" />
+                    Publish update
+                  </button>
+                  <button
+                    onClick={() => decide(update.projectId, 'reject', update.snapshotId)}
+                    disabled={busyId === update.snapshotId}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 transition hover:border-red-300 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Keep old version
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section>
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">

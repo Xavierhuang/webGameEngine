@@ -117,3 +117,134 @@ body {
   background-color: #FB923C; /* kid-orange */
 }
 
+/* Shared by the navigation, world builder and home page. */
+.studio-width {
+  width: min(89%, 1240px);
+  margin-inline: auto;
+}
+
+.studio-nav, .studio-body {
+  --ink: #211d45;
+  --purple: #7044ed;
+  --muted: #524e70;
+  --display: "Fredoka Variable", "Nunito Variable", system-ui, sans-serif;
+  font-family: "Nunito Variable", system-ui, sans-serif;
+  color: #211d45;
+}
+
+.studio-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  vertical-align: middle;
+  color: #663be0;
+  font: 650 clamp(1.6rem, 2.55vw, 2.15rem)/1 "Fredoka Variable", system-ui, sans-serif;
+  letter-spacing: -0.035em;
+}
+
+.studio-nav :is(a, button):focus-visible {
+  outline: 3px solid #8568eb;
+  outline-offset: 3px;
+}
+
+.player-frame:fullscreen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: #020617;
+}
+
+.player-frame:fullscreen > :first-child {
+  height: 100%;
+}
+
+/* Keep the character visible on narrow touch screens. */
+@media (max-width: 639px) {
+  .player-frame:not(:fullscreen) > .player-pad {
+    position: relative;
+    padding: 1rem .5rem 0;
+  }
+}
+
+@media (orientation: portrait) {
+  .player-frame:fullscreen > .player-pad {
+    position: relative;
+    padding: 1.5rem;
+  }
+  .player-frame:fullscreen > :first-child {
+    height: auto;
+  }
+}
+
+@media (max-width: 639px) {
+  .studio-width { width: calc(100% - 2.25rem); }
+}
+
+@media (max-width: 419px) {
+  .studio-nav .studio-width { gap: 4px; }
+  .studio-nav .studio-width > div:last-child { gap: 2px; }
+  .studio-nav .studio-width > div:last-child > a { padding-inline: 8px; }
+}
+
+@media (max-width: 359px) {
+  .studio-nav .studio-brand { font-size: 1.33rem; gap: .2rem; }
+}
+
+/* Shared controls for the project, account and learning pages. */
+.studio-page {
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at 90% 0, #e8efff, transparent 49%), linear-gradient(#f4f1ff, white 56rem);
+}
+.studio-page :is(a,button):focus-visible { outline: 3px solid #8254ea; outline-offset: 3px; }
+.studio-heading { font: 630 clamp(2rem, 4vw, 2.85rem)/1.12 var(--display); letter-spacing: -.025em; }
+.studio-kicker { color: #6942ce; font-size: .77rem; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
+.studio-panel { min-width: 0; border: 1px solid #e9e4f7; border-radius: 1.6rem; background: white; box-shadow: 0 10px 36px -20px #37307838, 0 3px 0 #eeeafb; }
+.studio-primary, .studio-secondary, .studio-auth button[type=submit] {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .55rem;
+  padding: .77rem 1.2rem;
+  font-weight: 850;
+  line-height: 1.4;
+  border-radius: .95rem;
+  transition: background .16s, box-shadow .16s;
+}
+.studio-primary, .studio-auth button[type=submit] { color: white; background: var(--purple); box-shadow: 0 3px 0 #522aba; }
+.studio-primary:hover, .studio-auth button[type=submit]:hover { background: #6034d0; }
+.studio-secondary { color: #5837b6; background: white; border: 1.5px solid #dad0fa; box-shadow: 0 2px 0 #eeeafb; }
+.studio-secondary:hover { background: #f7f5ff; }
+.studio-primary:disabled, .studio-auth button[type=submit]:disabled { opacity: .55; cursor: wait; }
+.studio-input, .studio-auth input:not([type=checkbox]) {
+  background: #fcfbff;
+  width: 100%;
+  min-width: 0;
+  display: block;
+  border: 1.5px solid #dcd9ee;
+  color: var(--ink);
+  padding: .78rem 1rem;
+  border-radius: .88rem;
+}
+.studio-input:focus, .studio-auth input:not([type=checkbox]):focus { outline: none; border-color: var(--purple); box-shadow: 0 0 0 3px #eae5ff; }
+.studio-auth label { font-weight: 800; }
+.studio-auth a { color: #5e36c4; font-weight: 800; }
+
+.game-studio { font-size: .95rem; }
+.game-studio :is(input, textarea, select, button, a):focus-visible { outline: 2px solid #8655f3; outline-offset: 1px; }
+.game-studio [data-tour-target=toolbar], .game-studio aside { scrollbar-width: thin; scrollbar-color: #d6ccee transparent; }
+.game-studio .studio-tools button[data-tour-target] { border-radius: .8rem; min-height: 38px; font-weight: 800; }
+.game-studio .studio-tools > div:last-child { flex-wrap: wrap; }
+.game-studio .blocklyToolboxDiv { background: #faf9ff; border-inline-end: 1px solid #e3dcf8; }
+.game-studio .blocklyTreeLabel { font-family: inherit; font-size: .88rem; font-weight: 750; }
+.game-studio .blocklyTreeRow { min-height: 32px; padding-block: 4px; border-radius: 0 10px 10px 0; margin-block: 3px; }
+.game-studio .blocklyMainBackground { stroke: none; }
+@media (max-width: 1370px) {
+  .game-studio .studio-tools button[data-tour-target] { padding-inline: .65rem; }
+  .game-studio .studio-tools p { display: none; }
+}
+@media (max-width: 1130px) {
+  .game-studio [data-tour-target=toolbar] { width: 202px; }
+  .game-studio .studio-tools > div { gap: .2rem; }
+  .game-studio aside { width: 264px; }
+  .game-studio .studio-tools button[data-tour-target] { font-size: .8rem; }
+}

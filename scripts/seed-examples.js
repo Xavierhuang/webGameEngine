@@ -24,7 +24,7 @@
 const crypto = require('crypto');
 const mysql = require('mysql2/promise');
 
-const { EXAMPLE_GAMES } = require('../test/.build/lib/examples/catalog');
+const { EXAMPLE_GAMES, exampleBlockData, examplePosition, examplePlayerControlled } = require('../test/.build/lib/examples/catalog');
 const { CHARACTER_TEMPLATES } = require('../test/.build/lib/prefabs/characters');
 
 const SYSTEM_EMAIL = 'examples@lingplay.local';
@@ -101,6 +101,9 @@ async function main() {
       // transaction. A crash midway used to leave the gallery showing a
       // published example whose Remix produced an empty scene.
       await withTx(db, async (conn) => {
+        // Play caches immutable snapshots by (project_id, revision). Advance
+        // the revision with the game replacement so returning visitors get
+        // the updated scripts. Earlier snapshots remain valid for their URLs.
         // moderation_status: migration 008 tightened the enum from
         // ('pending','approved','rejected') to
         // ('draft','moderation_pending','published','rejected') as part of
@@ -117,7 +120,7 @@ async function main() {
            ON DUPLICATE KEY UPDATE
              title = VALUES(title), description = VALUES(description),
              visibility = 'public', is_published = 1, moderation_status = 'published',
-             updated_at = NOW()`,
+             revision = revision + 1, updated_at = NOW()`,
           [projectId, profileId, game.title, game.description],
         );
 
@@ -135,15 +138,18 @@ async function main() {
         for (const obj of game.objects) {
           const objectId = stableId(`example:${game.id}:${obj.name}`);
           const starter = obj.starter ? starters.get(obj.starter) : null;
-          const properties = starter
+          const properties = obj.prop
+            ? { shape: 'model', model_url: `/models/props/${obj.prop}.glb`, size: obj.size ?? 100 }
+            : starter
             ? {
                 shape: 'model',
                 model_url: starter.model_url,
                 model_bounds: starter.model_bounds,
                 model_origin_offset: starter.model_origin_offset,
-                size: starter.size,
+                size: obj.size ?? starter.size,
                 color: starter.color,
                 characterType: starter.id,
+                playerControlled: examplePlayerControlled(obj),
               }
             : { shape: obj.shape || 'box', color: obj.color || '#60A5FA', size: 100 };
 
@@ -154,7 +160,7 @@ async function main() {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
               objectId, sceneId, obj.type, obj.name,
-              obj.position[0], obj.position[1], obj.position[2],
+              ...examplePosition(obj),
               properties.color || '#60A5FA', JSON.stringify(properties), order++,
             ],
           );
@@ -171,7 +177,7 @@ async function main() {
                 objectId, projectId, sceneId, block.block_type,
                 'action',
                 blockOrder++,
-                JSON.stringify({ ...(block.inputs ?? {}), ...(block.children ? { children: block.children } : {}) }),
+                JSON.stringify(exampleBlockData(block)),
               ],
             );
           }

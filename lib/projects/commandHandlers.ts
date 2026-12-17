@@ -198,7 +198,7 @@ async function handleUpdateMetadata(
   command: any,
 ): Promise<HandlerOutcome> {
   const [rows] = await connection.execute(
-    `SELECT title, description, thumbnail_url, genre, visibility
+    `SELECT title, description, thumbnail_url, genre, visibility, moderation_status
        FROM projects WHERE id = ?`,
     [projectId],
   );
@@ -208,6 +208,7 @@ async function handleUpdateMetadata(
     thumbnail_url: string | null;
     genre: string | null;
     visibility: string;
+    moderation_status: string;
   }>;
   const before = list[0];
   if (!before) throw new CommandHandlerError('resource_not_found', 'project not found');
@@ -242,6 +243,18 @@ async function handleUpdateMetadata(
     fields.push('visibility = ?');
     values.push(command.visibility);
     inverseCommand.visibility = before.visibility as 'private' | 'shared' | 'public';
+    // Sharing publicly enters the review queue. Migration 008 mapped every
+    // existing public row to `moderation_pending`, but nothing at runtime
+    // ever set it, so a newly shared game sat in `draft`, invisible to the
+    // moderator queue and to /explore alike. A game already reviewed
+    // (`published`) keeps that status: toggling private and back is not a
+    // new submission, and its public snapshot is what strangers play.
+    if (
+      command.visibility === 'public' &&
+      (before.moderation_status === 'draft' || before.moderation_status === 'rejected')
+    ) {
+      fields.push("moderation_status = 'moderation_pending'");
+    }
   }
 
   if (fields.length === 0) {

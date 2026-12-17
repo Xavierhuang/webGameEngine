@@ -76,6 +76,12 @@ export const ui: Record<string, string> = {
   'nav.signOut': 'साइन आउट करें',
   'nav.startBuilding': 'बनाना शुरू करें',
 
+  'explore.community': 'समुदाय के गेम',
+  'explore.clear': 'खोज हटाएँ',
+  'home.worlds.title': 'शुरुआती दुनिया',
+  'home.worlds.change': 'दुनिया बदलें',
+  'home.worlds.previous': 'पिछली दुनियाएँ',
+  'home.worlds.next': 'अगली दुनियाएँ',
   'explore.title': 'खोजें',
   'explore.subtitle': 'दूसरों के बनाए खेल खेलें — फिर रीमिक्स करके अपना बनाएँ।',
   'explore.search': 'खेल खोजें…',
@@ -84,7 +90,7 @@ export const ui: Record<string, string> = {
   'explore.sort.remixed': 'सबसे ज़्यादा रीमिक्स',
   'explore.sort.played': 'सबसे ज़्यादा खेले गए',
   'explore.empty.title': 'अभी कोई साझा खेल नहीं',
-  'explore.empty.body': 'पहले बनें — एक खेल बनाएँ, फिर संपादक में साझा करें ताकि सब खेल सकें।',
+  'explore.empty.body': 'ऊपर दी गई किसी दुनिया को आज़माएँ या बिल्कुल नया गेम बनाएँ।',
   'explore.empty.search': 'इस खोज से कोई खेल मेल नहीं खाता',
   'explore.makeAGame': 'खेल बनाएँ',
 

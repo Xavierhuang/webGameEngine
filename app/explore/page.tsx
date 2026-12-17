@@ -1,15 +1,16 @@
 import { queryOne } from '@/lib/mysql/server';
 import { resolveCurrentActor } from '@/lib/auth/actor';
 import { listPublicProjects } from '@/lib/auth/publicProjects';
+import type { PublicProjectListItem } from '@/lib/auth/publicProjectListItem';
 import Link from 'next/link';
 import { Play, Search, Heart, GitFork, Sparkles } from 'lucide-react';
 import { AppNav } from '@/components/common/AppNav';
-import { PageBackdrop } from '@/components/common/PageBackdrop';
 import FeaturedWorldTemplates from '@/components/worlds/FeaturedWorldTemplates';
 import PublishedWorldCards from '@/components/worlds/PublishedWorldCards';
 import { listPublicWorldReleases } from '@/lib/worlds/releaseAccess';
 import { getTranslator } from '@/lib/i18n/server';
-import { listActiveWorldTemplates } from '@/lib/worlds/templates';
+
+type Translator = Awaited<ReturnType<typeof getTranslator>>;
 
 const SORTS: Record<string, { labelKey: 'explore.sort.newest' | 'explore.sort.loved' | 'explore.sort.remixed' | 'explore.sort.played'; order: string }> = {
   newest: { labelKey: 'explore.sort.newest', order: 'p.created_at DESC' },
@@ -37,13 +38,12 @@ export default async function ExplorePage(props: {
   const sortKey = searchParams?.sort && SORTS[searchParams.sort] ? searchParams.sort : 'newest';
 
   // Establish the public-read boundary before any secondary profile query.
-  let projects: any[] = [];
+  let projects: PublicProjectListItem[] = [];
   try {
     projects = await listPublicProjects({ search: rawQuery, sort: sortKey, limit: 48 });
   } catch (error) {
     console.error('[explore] project query failed:', error);
   }
-  const starterWorlds = listActiveWorldTemplates();
 
   // Approved world releases are loaded only after `listPublicProjects` has
   // established the legacy public boundary, and are rendered as their own
@@ -71,42 +71,45 @@ export default async function ExplorePage(props: {
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-white">
+    <div className="studio-body min-h-screen bg-white bg-gradient-to-b from-violet-50 via-white to-white">
       <AppNav signedInAs={actor.kind !== 'anonymous' ? displayName : undefined} />
-      <PageBackdrop />
 
-      <div className="relative mx-auto max-w-7xl px-6 pb-20 pt-10">
-        <div className="mb-8">
-          <h1 className="text-3xl font-black tracking-tight text-slate-900">{t('explore.title')}</h1>
-          <p className="mt-1 text-slate-600">
+      <main className="studio-width pb-20 pt-8 sm:pt-10">
+        <div className="mb-6">
+          <h1 className="text-4xl font-[family-name:var(--display)] font-semibold tracking-tight sm:text-5xl">{t('explore.title')}</h1>
+          <p className="mt-2 font-semibold text-slate-600 sm:text-lg">
             {t('explore.subtitle')}
           </p>
         </div>
 
-        <FeaturedWorldTemplates templates={starterWorlds} t={t} />
+        <FeaturedWorldTemplates expanded />
 
         <PublishedWorldCards releases={worldReleases} />
 
-        <form method="GET" className="mb-6 flex flex-wrap items-center gap-3">
+        <h2 className="mb-5 border-t border-violet-100 pt-7 font-[family-name:var(--display)] text-[1.8rem] font-semibold tracking-tight">{t('explore.community')}</h2>
+        <form method="GET" role="search" className="mb-6 flex flex-wrap items-center gap-3">
+          <input type="hidden" name="sort" value={sortKey} />
           <div className="relative min-w-[240px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-violet-500" />
             <input
               type="search"
               name="q"
+              aria-label={t('explore.search')}
               defaultValue={rawQuery}
               placeholder={t('explore.search')}
-              className="w-full rounded-full border border-slate-200 py-2.5 pl-10 pr-4 text-sm text-slate-800 outline-none transition focus:border-slate-400"
+              className="w-full rounded-full border border-violet-200 bg-white py-2.5 pe-4 ps-11 font-semibold outline-none focus:ring-2 focus:ring-violet-400"
             />
           </div>
-          <div className="flex gap-1.5">
+          <div className="grid w-full grid-cols-2 gap-1.5 text-center sm:flex sm:w-auto sm:flex-wrap">
             {Object.entries(SORTS).map(([key, { labelKey }]) => (
               <Link
                 key={key}
+                aria-current={key === sortKey ? 'page' : undefined}
                 href={`/explore?sort=${key}${rawQuery ? `&q=${encodeURIComponent(rawQuery)}` : ''}`}
                 className={`rounded-full px-3.5 py-2 text-sm font-semibold transition ${
                   key === sortKey
-                    ? 'bg-slate-900 text-white'
-                    : 'border border-slate-200 text-slate-700 hover:border-slate-300'
+                    ? 'bg-violet-600 text-white'
+                    : 'border border-violet-100 bg-white hover:bg-violet-50'
                 }`}
               >
                 {t(labelKey)}
@@ -124,7 +127,7 @@ export default async function ExplorePage(props: {
             ))}
           </div>
         )}
-      </div>
+      </main>
     </div>
   );
 }
@@ -136,7 +139,7 @@ export default async function ExplorePage(props: {
  * page. Visible immediately in Arabic, where three English words sit in the
  * middle of a right-to-left card.
  */
-function ExploreCard({ project, t }: { project: any; t: (k: any) => string }) {
+function ExploreCard({ project, t }: { project: PublicProjectListItem; t: Translator }) {
   return (
     <div className="group overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:border-slate-300 hover:shadow-xl">
       <Link href={`/projects/${project.id}`} className="block">
@@ -193,7 +196,7 @@ function ExploreCard({ project, t }: { project: any; t: (k: any) => string }) {
 
         <Link
           href={`/play/${project.id}`}
-          className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+          className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-sm font-extrabold text-white transition hover:bg-violet-700"
         >
           <Play className="h-3.5 w-3.5" />
           {t('project.play')}
@@ -203,23 +206,19 @@ function ExploreCard({ project, t }: { project: any; t: (k: any) => string }) {
   );
 }
 
-function EmptyState({ hasQuery, t }: { hasQuery: boolean; t: (k: any) => string }) {
+function EmptyState({ hasQuery, t }: { hasQuery: boolean; t: Translator }) {
   return (
-    <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-16 text-center">
-      <Sparkles className="mx-auto mb-3 h-8 w-8 text-slate-400" />
-      <p className="font-bold text-slate-800">
+    <div className="rounded-3xl border border-violet-100 bg-violet-50/70 px-6 py-10 text-center">
+      <Sparkles className="mx-auto mb-3 h-8 w-8 text-violet-500" />
+      <p className="text-xl font-black">
         {hasQuery ? t('explore.empty.search') : t('explore.empty.title')}
       </p>
-      <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
-        {hasQuery
-          ? t('explore.empty.search')
-          : t('explore.empty.body')}
-      </p>
+      {!hasQuery && <p className="mx-auto mt-1 max-w-md text-slate-600">{t('explore.empty.body')}</p>}
       <Link
-        href="/projects/new"
-        className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+        href={hasQuery ? '/explore' : '/projects/new'}
+        className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-5 py-2.5 font-bold text-white transition hover:bg-violet-700"
       >
-        {t('explore.makeAGame')}
+        {hasQuery ? t('explore.clear') : t('explore.makeAGame')}
       </Link>
     </div>
   );

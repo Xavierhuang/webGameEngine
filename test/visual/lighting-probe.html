@@ -26,7 +26,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 // became indistinguishable from.
 const BG = 0x0f172a;
 
-window.probe = async (modelUrl, RIG, scale = 1) => {
+function createRenderer() {
   const W = 320, H = 320;
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(W, H);
@@ -37,6 +37,12 @@ window.probe = async (modelUrl, RIG, scale = 1) => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   document.body.replaceChildren(renderer.domElement);
 
+  return { renderer, W, H };
+}
+
+// Reuse one context for the whole catalog, including the dim control.
+const { renderer, W, H } = createRenderer();
+window.probe = async (modelUrl, RIG, scale = 1) => {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BG);
 
@@ -87,7 +93,11 @@ window.probe = async (modelUrl, RIG, scale = 1) => {
     }
   }
 
-  renderer.dispose();
+  model.traverse(object => {
+    if (!object.isMesh) return;
+    object.geometry.dispose();
+    object.material.dispose();
+  });
   return {
     coverage: +(modelPixels / (W * H)).toFixed(4),
     meanLuminance: modelPixels ? +(sum / modelPixels).toFixed(1) : 0,

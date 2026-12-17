@@ -14,7 +14,8 @@ Type=simple
 User=root
 WorkingDirectory=/opt/lingplay/source
 EnvironmentFile=/opt/lingplay/.env
-ExecStart=/usr/bin/npm start
+Environment=PATH=/opt/lingplay/runtime/current/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/env npm start
 # Was on-failure, which ignored the clean SIGTERM above. always= also covers the
 # case where losing the DB mid-flight kills the process.
 Restart=always

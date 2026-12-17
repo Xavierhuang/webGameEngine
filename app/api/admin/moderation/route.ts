@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/mysql/server';
 import { resolveActor } from '@/lib/auth/actor';
 import { requireAdmin } from '@/lib/auth/admin';
+import { capturePublicationSnapshot, decidePublicationSnapshot, listPendingPublicationUpdates } from '@/lib/publication/service';
 
 /**
  * The publish path for ordinary projects.
@@ -33,7 +34,10 @@ export async function GET(request: NextRequest) {
         ORDER BY p.updated_at ASC
         LIMIT 100`,
     );
-    return NextResponse.json({ pending });
+    // Updates to already-published games: the previous version stays public
+    // until one of these is approved.
+    const updates = await listPendingPublicationUpdates();
+    return NextResponse.json({ pending, updates });
   } catch (error) {
     console.error('Error listing the moderation queue:', error);
     return NextResponse.json({ error: 'Failed to list the queue' }, { status: 500 });
@@ -49,14 +53,27 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const { projectId, action, notes } = await request.json();
-    if (typeof projectId !== 'string' || !projectId) {
-      return NextResponse.json({ error: 'projectId required' }, { status: 400 });
-    }
+    const { projectId, snapshotId, action, notes } = await request.json();
     if (action !== 'approve' && action !== 'reject') {
       return NextResponse.json({ error: 'action must be approve or reject' }, { status: 400 });
     }
     const note = typeof notes === 'string' ? notes.substring(0, 1000) : null;
+
+    // A pending *update* to a game that is already public. Approving swaps
+    // the snapshot strangers play; rejecting leaves the previous one up.
+    if (typeof snapshotId === 'string' && snapshotId) {
+      const decided = await withTransaction((connection) =>
+        decidePublicationSnapshot(connection, snapshotId, action === 'approve' ? 'published' : 'rejected'),
+      );
+      if (!decided) {
+        return NextResponse.json({ error: 'not_pending', message: 'That update is no longer awaiting review' }, { status: 409 });
+      }
+      return NextResponse.json({ success: true, projectId: decided.projectId, moderationStatus: action === 'approve' ? 'published' : 'rejected' });
+    }
+
+    if (typeof projectId !== 'string' || !projectId) {
+      return NextResponse.json({ error: 'projectId required' }, { status: 400 });
+    }
 
     // Locked so two moderators acting at once cannot both "approve" a project
     // that one of them has just rejected; the second sees the new state.
@@ -78,6 +95,9 @@ export async function PATCH(request: NextRequest) {
             WHERE id = ?`,
           [note, projectId],
         );
+        // The approved graph, frozen. Later edits do not reach strangers
+        // until a moderator approves them as an update.
+        await capturePublicationSnapshot(connection, projectId, 'published');
       } else {
         await connection.execute(
           `UPDATE projects

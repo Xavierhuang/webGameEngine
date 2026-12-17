@@ -1,13 +1,16 @@
 'use client';
 
+import { catalogModelUrl } from '../../lib/models/catalogUrls';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree, useLoader } from '@react-three/fiber';
 import { Box, Sphere, useGLTF, TransformControls } from '@react-three/drei';
 import { Suspense } from 'react';
 import * as THREE from 'three';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
   createModelRenderContract,
   isModelBounds,
+  resolveActiveModelMetadata,
 } from '../../lib/models/modelRenderContract';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
@@ -16,6 +19,8 @@ import { ColladaLoader } from 'three/examples/jsm/loaders/ColladaLoader.js';
 import { applyTexture } from '../../lib/models/textureMaterial';
 import AnimatedModel from './AnimatedModel';
 import { focusSceneCamera } from '../../lib/editor/cameraFocus';
+import { editorPosition, storedPosition } from '../../lib/editor/sceneCoordinates';
+import { SkyStepBase } from '../player/SkyStepsPresentation';
 import { ParticleEmitter } from '../three/ParticleEmitter';
 
 /** `properties` is a JSON string from MySQL or an object from a fresh edit. */
@@ -25,6 +30,8 @@ function safeParseProperties(raw: unknown): any {
 }
 
 interface SceneViewProps {
+  legacy?: boolean;
+  skySteps?: boolean;
   scene: any;
   selectedObject?: any;
   focusRequest: number;
@@ -114,22 +121,7 @@ function CameraPresetController({
   return null;
 }
 
-// Sky dome component - renders a large sphere as the sky
-function SkyDome() {
-  return (
-    <mesh position={[0, 0, 0]} scale={[200, 200, 200]} renderOrder={-1000}>
-      <sphereGeometry args={[1, 32, 16]} />
-      <meshBasicMaterial 
-        color="#87CEEB" 
-        side={THREE.BackSide} 
-        depthWrite={false}
-        fog={false}
-      />
-    </mesh>
-  );
-}
-
-export default function SceneView({ scene, selectedObject, focusRequest, onSelectObject, orbitRef, transformMode, snapEnabled = true, cameraPresetRequest = 0, cameraPresetId = 'iso', onCommitPosition, onRotationChange, onAnimationsDetected }: SceneViewProps) {
+export default function SceneView({ legacy = true, skySteps = false, scene, selectedObject, focusRequest, onSelectObject, orbitRef, transformMode, snapEnabled = true, cameraPresetRequest = 0, cameraPresetId = 'iso', onCommitPosition, onRotationChange, onAnimationsDetected }: SceneViewProps) {
   return (
     <>
       <CameraFocusController
@@ -142,12 +134,14 @@ export default function SceneView({ scene, selectedObject, focusRequest, onSelec
         presetId={cameraPresetId}
         orbitRef={orbitRef}
       />
-      <SkyDome />
+
       {/* Render game objects */}
       {scene?.game_objects?.map((obj: any) => obj.type === 'sound' ? null : (
         <GameObject
           key={obj.id}
           object={obj}
+          legacy={legacy}
+          skySteps={skySteps}
           isSelected={selectedObject?.id === obj.id}
           orbitRef={orbitRef}
           transformMode={transformMode}
@@ -163,6 +157,8 @@ export default function SceneView({ scene, selectedObject, focusRequest, onSelec
 }
 
 function GameObject({
+  legacy,
+  skySteps,
   object,
   onClick,
   isSelected,
@@ -174,6 +170,8 @@ function GameObject({
   onAnimationsDetected,
 }: {
   object: any;
+  legacy: boolean;
+  skySteps: boolean;
   onClick: () => void;
   isSelected?: boolean;
   orbitRef?: any;
@@ -217,9 +215,15 @@ function GameObject({
   const propertiesRef = useRef(properties);
   propertiesRef.current = properties;
   const persistedModelUrl = properties.model_url || properties.sprite_data?.model_url;
-  const modelBounds = properties.model_bounds || properties.sprite_data?.model_bounds;
-  const modelOriginOffset = properties.model_origin_offset
-    || properties.sprite_data?.model_origin_offset;
+  // Some template assets only store a URL. Use the same measured origin
+  // as the player so the feet sit on the authored platform surface.
+  const { bounds: modelBounds, originOffset: modelOriginOffset } = useMemo(() => resolveActiveModelMetadata({
+    shape: properties.shape ?? properties.sprite_data?.shape ?? (persistedModelUrl ? 'model' : undefined),
+    baseModelUrl: persistedModelUrl,
+    modelUrl: persistedModelUrl,
+    baseBounds: properties.model_bounds ?? properties.sprite_data?.model_bounds,
+    baseOriginOffset: properties.model_origin_offset ?? properties.sprite_data?.model_origin_offset,
+  }), [properties, persistedModelUrl]);
   const hasBoundedModel = Boolean(persistedModelUrl && isModelBounds(modelBounds));
 
   // Get color from multiple possible locations
@@ -228,21 +232,8 @@ function GameObject({
     || properties.sprite_data?.color 
     || '#6B7280';
 
-  // Convert pixel coordinates to 3D coordinates
-  // Assuming a 2D game view where x/y are screen pixels
-  // Convert to 3D space (divide by 100 to scale down, adjust Y to be up)
-  // Default center position: (500, 300) in pixels = (0, 0) in 3D
-  // Treat (0, 0) as center for backward compatibility
-  const defaultX = 500; // Center X in pixels
-  const defaultY = 300; // Center Y in pixels
-  const posX = (object.position_x === 0 || object.position_x == null) ? defaultX : object.position_x;
-  const posY = (object.position_y === 0 || object.position_y == null) ? defaultY : object.position_y;
-  const dbPosition = [
-    (posX / 100) - 5, // Center around 0, scale down
-    -(posY / 100) + 3, // Invert Y (screen Y down = 3D Y up), center
-    object.position_z || 0,
-  ] as [number, number, number];
-  
+  const dbPosition = useMemo(() => editorPosition(object, legacy), [object, legacy]);
+
   // Use local position if it exists (from a drag), otherwise use database position
   // For characters, the gizmo should be at the center of the character (torso/waist)
   // The database stores the base position (feet level), so we need to offset up to center
@@ -313,7 +304,7 @@ function GameObject({
         : dbPosition[1];
       meshRef.current.position.set(dbPosition[0], syncedY, dbPosition[2]);
     }
-  }, [object.position_x, object.position_y, object.position_z, dbPosition]);
+  }, [dbPosition, object.type, hasBoundedModel]);
 
   // Sound objects have no visible geometry. This guard lives here, after every
   // hook, so the hook count is identical for every object type.
@@ -379,7 +370,7 @@ function GameObject({
         const shouldPlay = animationState !== null && animationState !== 'stop' && animationState !== 'none' && animationState !== undefined;
         // Pass the actual animationState (even if null) to AnimatedModel, but it will handle stopping
         const finalAnimationState = (animationState === null || animationState === 'stop' || animationState === 'none') ? 'stop' : (animationState || 'idle');
-        console.log(`[SceneView] Rendering animated model: ${modelUrl}, state: ${finalAnimationState}, playAnimation: ${shouldPlay}`);
+
         return (
           <group
             ref={meshRef}
@@ -388,20 +379,22 @@ function GameObject({
             scale={modelRender.outerScale}
             onClick={onClick}
           >
-            <AnimatedModel
-              url={modelUrl}
-              position={modelRender.innerPosition}
-              rotation={[0, 0, 0]}
-              scale={modelRender.innerScale}
-              animationState={finalAnimationState}
-              playAnimation={shouldPlay}
-              onAnimationsLoaded={(animations) => {
-                console.log(`[SceneView] Animations loaded for object ${object.id}:`, animations);
-                if (onAnimationsDetected) {
-                  onAnimationsDetected(object.id, animations);
-                }
-              }}
-            />
+            <Suspense fallback={null}>
+              <AnimatedModel
+                url={modelUrl}
+                position={modelRender.innerPosition}
+                rotation={[0, 0, 0]}
+                scale={modelRender.innerScale}
+                animationState={finalAnimationState}
+                playAnimation={shouldPlay}
+                onAnimationsLoaded={(animations) => {
+                  console.log(`[SceneView] Animations loaded for object ${object.id}:`, animations);
+                  if (onAnimationsDetected) {
+                    onAnimationsDetected(object.id, animations);
+                  }
+                }}
+              />
+            </Suspense>
           </group>
         );
       }
@@ -411,11 +404,14 @@ function GameObject({
       // and called a *different* hook per branch — so changing a model's format
       // reordered the hooks, which React forbids and which corrupts state.
       // Selecting between components remounts cleanly instead.
-      const modelProps = { meshRef, url: modelUrl, position, rotation, scale, onClick, color };
+      // The transform handle needs a target on the very first render,
+      // including while the network request for a new prop is pending.
       return (
-        <Suspense fallback={null}>
-          <FormatModel ext={ext} {...modelProps} />
-        </Suspense>
+        <group ref={meshRef} position={position} rotation={rotation} scale={scale} onClick={onClick}>
+          <Suspense fallback={null}>
+            <FormatModel ext={ext} url={modelUrl} color={color} />
+          </Suspense>
+        </group>
       );
     }
 
@@ -464,9 +460,6 @@ function GameObject({
       );
     }
 
-    if (shape === 'plane' || object.type === 'platform') {
-      // Render a plane, scaled by width/height in world units
-      // Base rotation: -90 degrees on X-axis to lay flat on XZ plane (horizontal)
     if (shape === 'particles') {
       /*
        * A placed effect renders live, here in the editor, while the child
@@ -475,7 +468,7 @@ function GameObject({
        * "I can't see the particles" question came from.
        */
       return (
-        <group position={position} onClick={onClick}>
+        <group ref={meshRef} position={position} onClick={onClick}>
           <ParticleEmitter
             effect={String(properties.effect ?? 'sparkle')}
             position={[0, 0, 0]}
@@ -485,7 +478,7 @@ function GameObject({
           />
           {/* A faint handle so an emitter can still be clicked and moved when
               it happens to be between puffs. */}
-          <mesh ref={meshRef}>
+          <mesh>
             <sphereGeometry args={[0.1, 8, 8]} />
             <meshBasicMaterial color="#F59E0B" transparent opacity={0.18} />
           </mesh>
@@ -493,6 +486,7 @@ function GameObject({
       );
     }
 
+    if (shape === 'plane' || object.type === 'platform') {
       // User rotation is applied on top of this base rotation
       // For platforms, we want the rotation to be relative to the horizontal plane
       const baseRotationX = -Math.PI / 2; // -90 degrees to lay flat
@@ -505,7 +499,14 @@ function GameObject({
           onClick={onClick}
         >
           <planeGeometry args={[1, 1]} />
-          <meshStandardMaterial color={color} />
+          <meshStandardMaterial color={skySteps ? '#2563eb' : color} />
+          {skySteps && (
+            // The plane already provides width and depth. Undo its base
+            // rotation so the island layers extend below the surface.
+            <group rotation={[Math.PI / 2, 0, 0]}>
+              <SkyStepBase width={1} depth={1} />
+            </group>
+          )}
         </mesh>
       );
     }
@@ -712,12 +713,8 @@ function GameObject({
                 y3 = y3 - 0.85;
               }
               
-              const posPixels = {
-                x: (x3 + 5) * 100,
-                y: (-y3 + 3) * 100,
-                z: z3,
-              };
-              
+              const posPixels = storedPosition({ x: x3, y: y3, z: z3 }, legacy);
+
               if (currentMode === 'rotate') {
                 // Save rotation to properties
                 // For platforms, the mesh rotation includes the base -90° X rotation
@@ -768,43 +765,40 @@ function GameObject({
 // ---------------------------------------------------------------------------
 
 interface FormatModelProps {
-  meshRef: any;
   url: string;
-  position: [number, number, number];
-  rotation: [number, number, number];
-  scale: [number, number, number];
-  onClick: (e?: any) => void;
   color: string;
 }
 
-function GltfFormatModel({ meshRef, url, position, rotation, scale, onClick }: FormatModelProps) {
-  const gltf = useGLTF(url) as any;
-  return <primitive ref={meshRef} object={gltf.scene} position={position} rotation={rotation} scale={scale} onClick={onClick} />;
+// A cached scene can only have one parent. Clone the graph for each
+// placement while sharing the loader's geometry and textures.
+function SceneInstance({ source }: { source: THREE.Object3D }) {
+  const instance = useMemo(() => SkeletonUtils.clone(source), [source]);
+  return <primitive object={instance} dispose={null} />;
 }
 
-function ObjFormatModel({ meshRef, url, position, rotation, scale, onClick }: FormatModelProps) {
+function GltfFormatModel({ url }: FormatModelProps) {
+  const gltf = useGLTF(catalogModelUrl(url));
+  return <SceneInstance source={gltf.scene} />;
+}
+
+function ObjFormatModel({ url }: FormatModelProps) {
   const obj = useLoader(OBJLoader, url);
-  return <primitive ref={meshRef} object={obj} position={position} rotation={rotation} scale={scale} onClick={onClick} />;
+  return <SceneInstance source={obj} />;
 }
 
-function StlFormatModel({ meshRef, url, position, rotation, scale, onClick, color }: FormatModelProps) {
+function StlFormatModel({ url, color }: FormatModelProps) {
   const geom = useLoader(STLLoader, url);
-  return (
-    <mesh ref={meshRef} position={position} rotation={rotation} scale={scale} onClick={onClick}>
-      <primitive object={geom} attach="geometry" />
-      <meshStandardMaterial color={color} />
-    </mesh>
-  );
+  return <mesh geometry={geom}><meshStandardMaterial color={color} /></mesh>;
 }
 
-function FbxFormatModel({ meshRef, url, position, rotation, scale, onClick }: FormatModelProps) {
+function FbxFormatModel({ url }: FormatModelProps) {
   const fbx = useLoader(FBXLoader, url);
-  return <primitive ref={meshRef} object={fbx} position={position} rotation={rotation} scale={scale} onClick={onClick} />;
+  return <SceneInstance source={fbx} />;
 }
 
-function DaeFormatModel({ meshRef, url, position, rotation, scale, onClick }: FormatModelProps) {
-  const collada = useLoader(ColladaLoader, url) as any;
-  return <primitive ref={meshRef} object={collada.scene} position={position} rotation={rotation} scale={scale} onClick={onClick} />;
+function DaeFormatModel({ url }: FormatModelProps) {
+  const collada = useLoader(ColladaLoader, url);
+  return <SceneInstance source={collada.scene} />;
 }
 
 /** Pick the renderer for a file extension; unknown formats fall back to a box. */
@@ -823,13 +817,7 @@ function FormatModel({ ext, ...props }: FormatModelProps & { ext: string }) {
       return <DaeFormatModel {...props} />;
     default:
       return (
-        <Box
-          ref={props.meshRef}
-          position={props.position}
-          rotation={props.rotation}
-          scale={props.scale}
-          onClick={props.onClick}
-        >
+        <Box>
           <meshStandardMaterial color={props.color} />
         </Box>
       );

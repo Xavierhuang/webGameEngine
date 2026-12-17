@@ -151,7 +151,7 @@ export default function ParentEnrollmentPage() {
         </Field>
 
         {error && (
-          <div className="rounded-lg bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
+          <div role="alert" className="rounded-lg bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
             {error}
           </div>
         )}
@@ -180,8 +180,9 @@ export default function ParentEnrollmentPage() {
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className="block text-sm font-semibold text-slate-800 mb-1.5">{label}</label>
-      {children}
+      <label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-800">{label}</span>
+        {children}
+      </label>
       {hint && <p className="mt-1.5 text-xs text-slate-500">{hint}</p>}
     </div>
   );

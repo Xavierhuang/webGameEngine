@@ -20,7 +20,7 @@ import { useTranslator } from '@/components/common/LocaleProvider';
  * landscape can still just barely fit the layout, so we err on the side of
  * showing the editor — the block panel will scroll if it must.
  */
-export function MobileEditorGate({ children }: { children: ReactNode }) {
+export function MobileEditorGate({ children, projectId }: { children: ReactNode; projectId: string }) {
   // undefined during SSR/first paint so we don't flash the wrong content.
   // The gate only renders after the client knows its viewport.
   const [state, setState] = useState<'unknown' | 'ok' | 'small'>('unknown');
@@ -37,13 +37,13 @@ export function MobileEditorGate({ children }: { children: ReactNode }) {
 
   if (state === 'unknown') return null;
   if (state === 'ok') return <>{children}</>;
-  return <MobileGateScreen />;
+  return <MobileGateScreen projectId={projectId} />;
 }
 
-function MobileGateScreen() {
+function MobileGateScreen({ projectId }: { projectId: string }) {
   const t = useTranslator();
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="studio-body studio-page flex flex-col">
       <header className="border-b border-slate-200 bg-white">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center gap-2">
           <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-gradient-to-br from-blue-500 to-orange-500 text-white">
@@ -53,8 +53,8 @@ function MobileGateScreen() {
         </div>
       </header>
       <main className="flex-1 flex items-center justify-center px-6 py-12">
-        <div className="max-w-md w-full text-center">
-          <div className="mx-auto w-16 h-16 rounded-2xl bg-slate-900 text-white flex items-center justify-center mb-6">
+        <div className="studio-panel max-w-md w-full p-6 text-center">
+          <div className="mx-auto w-16 h-16 rounded-2xl bg-violet-600 text-white flex items-center justify-center mb-6">
             <Monitor className="w-8 h-8" />
           </div>
           <h1 className="text-2xl font-black text-slate-900">
@@ -64,9 +64,12 @@ function MobileGateScreen() {
             {t('editor.mobile.subtitle')}
           </p>
           <div className="mt-8 flex flex-col gap-3">
+            <Link className="studio-primary" href={`/play/${projectId}`}>
+              <Play size={18} /> {t('editor.common.play')}
+            </Link>
             <Link
               href="/explore"
-              className="inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-full px-5 py-3 text-base transition"
+              className="studio-secondary"
             >
               <Search className="w-4 h-4" />
               {t('editor.mobile.exploreCta')}

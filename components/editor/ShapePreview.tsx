@@ -1,11 +1,14 @@
 'use client';
 
+import { catalogCoverUrl, catalogModelUrl } from '../../lib/models/catalogUrls';
 import { Component, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import Image from 'next/image';
 import { Canvas } from '@react-three/fiber';
 import { Html, OrbitControls, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import AnimatedModel from './AnimatedModel';
+import { repairMinionMaterials } from '../../lib/models/minionMaterials';
 import { PreviewCanvasLeaseController, selectorPreviewCanvasBudget, type PreviewCanvasKind } from './previewCanvasBudget';
 import { SceneLights } from '../three/SceneLights';
 
@@ -26,16 +29,7 @@ interface ShapePreviewProps {
   modelBounds?: ModelBoundsLike;
 }
 
-/**
- * Compute scale + Y offset so a model with the given local-space bounds fills
- * ~60% of the preview tile and sits centered vertically at the tile midline.
- * Falls back to the legacy fixed transform when bounds are absent.
- *
- * Camera is fixed at position [2,2,2] fov 50 with target (0,0,0), so the
- * viewport at the target plane spans roughly 3.2 units vertically. Targeting
- * 1.9u fills the tile without cropping while leaving a small margin for the
- * autoRotate orbit.
- */
+// Keep some margin for rotating wide models inside the tile.
 function autoFitTransform(bounds: ModelBoundsLike | undefined): {
   scale: number;
   positionY: number;
@@ -43,8 +37,8 @@ function autoFitTransform(bounds: ModelBoundsLike | undefined): {
   if (!bounds) return { scale: 0.62, positionY: -0.5 };
   const height = Math.max(bounds.max.y - bounds.min.y, 0.01);
   const width = Math.max(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z, 0.01);
-  const targetHeight = 1.9;
-  const targetWidth = 2.6;
+  const targetHeight = 2.43;
+  const targetWidth = 2.85;
   const scale = Math.min(targetHeight / height, targetWidth / width);
   const centerY = (bounds.min.y + bounds.max.y) / 2;
   return { scale, positionY: -centerY * scale };
@@ -79,7 +73,8 @@ function resolvePreviewTransform({ previewScale, modelBounds }: PreviewTransform
   return autoFitTransform(modelBounds);
 }
 
-function PreviewGltfModel({ modelUrl, previewScale, previewRotation, modelBounds }: { modelUrl: string } & PreviewTransformProps) {
+function PreviewGltfModel({ modelUrl: sourceUrl, previewScale, previewRotation, modelBounds }: { modelUrl: string } & PreviewTransformProps) {
+  const modelUrl = catalogModelUrl(sourceUrl);
   const { scene: sourceScene } = useGLTF(modelUrl);
   const scene = useMemo(() => {
     const clone = SkeletonUtils.clone(sourceScene);
@@ -104,8 +99,10 @@ function PreviewGltfModel({ modelUrl, previewScale, previewRotation, modelBounds
         })();
     });
 
+    // The Minion's authored materials are wrong in every loader.
+    repairMinionMaterials(clone, sourceUrl);
     return clone;
-  }, [sourceScene]);
+  }, [sourceScene, sourceUrl]);
 
   useEffect(() => () => {
     scene.traverse((object) => {
@@ -116,10 +113,12 @@ function PreviewGltfModel({ modelUrl, previewScale, previewRotation, modelBounds
   }, [scene]);
 
   const { scale, positionY } = resolvePreviewTransform({ previewScale, modelBounds });
-  const rotation = previewRotation ?? [0, -0.55, 0];
+  const rotation = previewRotation ?? [0, sourceUrl.endsWith('/butterfly.glb') ? -1.25 : 0, 0];
+  const centerX = modelBounds ? (modelBounds.min.x + modelBounds.max.x) / 2 : 0;
+  const centerZ = modelBounds ? (modelBounds.min.z + modelBounds.max.z) / 2 : 0;
   return (
     <group position={[0, positionY, 0]} rotation={rotation} scale={scale}>
-      <primitive object={scene} dispose={null} />
+      <group position={[-centerX, 0, -centerZ]}><primitive object={scene} dispose={null} /></group>
     </group>
   );
 }
@@ -177,7 +176,7 @@ class PreviewErrorBoundary extends Component<PreviewErrorBoundaryProps, PreviewE
 function PreviewCanvas({ children }: { children: ReactNode }) {
   return (
     <Canvas
-      camera={{ position: [2, 2, 2], fov: 50 }}
+      camera={{ position: [1.02, .81, 3.26], fov: 50 }} dpr={[1, 1.5]}
       gl={{ alpha: true, antialias: true }}
       style={{ width: '100%', height: '100%' }}
     >
@@ -260,7 +259,40 @@ function PrimitiveSvg({ shape, color }: { shape: string; color: string }) {
   );
 }
 
-export default function ShapePreview({ shape, color, modelUrl, previewScale, previewRotation, modelBounds }: ShapePreviewProps) {
+/** Browsing the library should not allocate a live WebGL context per tile.
+ * Only a deliberate hover opens an interactive model. The editor always loads
+ * the GLB itself, as do previews of imported assets without a catalog render.
+ */
+export default function ShapePreview(props: ShapePreviewProps) {
+  const url = props.modelUrl;
+  const cover = url && catalogCoverUrl(url);
+  if (!cover) return <LiveShapePreview {...props} />;
+  return <CatalogPreview key={url} {...props} cover={cover} />;
+}
+
+function CatalogPreview({ cover, ...props }: ShapePreviewProps & { cover: string }) {
+  const [live, setLive] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const delay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(delay.current), []);
+  return (
+    <div className="relative h-full w-full"
+      onPointerEnter={event => {
+        if (event.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        clearTimeout(delay.current);
+        delay.current = setTimeout(() => setLive(true), 350);
+      }}
+      onPointerLeave={() => { clearTimeout(delay.current); setLive(false); }}>
+      {live || missing ? <LiveShapePreview {...props} /> : (
+        <Image unoptimized fill src={cover} alt="" draggable={false}
+          className="object-contain p-1 drop-shadow-[0_5px_3px_#36226221]"
+          onError={() => setMissing(true)} />
+      )}
+    </div>
+  );
+}
+
+function LiveShapePreview({ shape, color, modelUrl, previewScale, previewRotation, modelBounds }: ShapePreviewProps) {
   const previewRef = useRef<HTMLDivElement>(null);
   const leaseControllerRef = useRef<PreviewCanvasLeaseController | null>(null);
   const previewId = useId();

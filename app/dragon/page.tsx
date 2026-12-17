@@ -17,10 +17,10 @@ export default function DragonPage() {
           Back to lingplay
         </Link>
         <header className="mt-8 max-w-2xl">
-          <p className="text-sm font-semibold uppercase tracking-[0.24em] text-red-300">Metal-crafted asset</p>
+          <p className="text-sm font-semibold uppercase tracking-[0.24em] text-red-300">Character gallery</p>
           <h1 className="mt-3 text-4xl font-black tracking-tight text-white sm:text-6xl">Red Metal Dragon</h1>
           <p className="mt-4 text-base leading-7 text-red-100/80 sm:text-lg">
-            Pre-generated with Apple Metal and rendered interactively in the browser.
+            Turn the dragon to see its gold horns, folded wings and spiked tail.
           </p>
         </header>
         <section className="mt-8" aria-label="Interactive Red Metal Dragon model">

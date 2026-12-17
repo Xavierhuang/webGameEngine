@@ -60,9 +60,12 @@ const SUITES = [
   // Monitoring, email, tutorials, content.
   'test/monitoring/errors.test.js',
   'test/email/consent-email.test.js',
+  'test/email/cloud.test.js',
   'test/tutorials/catalog.test.js',
   'test/examples/catalog.test.js',
+  'test/examples/playability.test.js',
   'test/ai/block-vocabulary.test.js',
+  'test/ai/astra.test.js',
 
   // Models, animation, audio, effects, paint, video.
   'test/models/procedural-animation.test.js',
@@ -79,6 +82,8 @@ const SUITES = [
   // Editor helpers.
   'test/editor/preview-support.test.js',
   'test/editor/starter-search.test.js',
+  'test/editor/studio.test.js',
+  'test/assets/toy-library.test.mjs',
   'test/editor/lighting.test.mjs',
   'test/editor/shape-preview.test.mjs',
   'test/editor/camera-focus.test.mjs',

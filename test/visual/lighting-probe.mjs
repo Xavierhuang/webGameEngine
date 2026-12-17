@@ -9,8 +9,8 @@
  *
  * This is the one check that looks at pixels.
  *
- * It is deliberately NOT part of `test:all`: it needs Playwright, a static
- * server, and about ten seconds. Run it when touching lighting, materials, or
+ * It is deliberately NOT part of `test:all`: it needs Playwright and
+ * a working WebGL context. Run it when touching lighting, materials, or
  * the starter generator.
  *
  *   npm run test:visual
@@ -20,8 +20,7 @@
  * for relative comparisons — rig A versus rig B — which is what it is for.
  */
 
-import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import assert from 'node:assert';
 
@@ -68,41 +67,31 @@ const REPORTED_DIM = {
   hemi: 0,
 };
 
-const PORT = 8899;
-const MODELS = [
-  'hero',      // metal 0.15-0.85, the one that was reported
-  'robot',     // heavy metal
-  'astronaut',
-  'alien',
-];
-
-const server = spawn('python3', ['-m', 'http.server', String(PORT)], {
-  stdio: 'ignore',
-  detached: true,
-});
-
-const stop = () => {
-  try {
-    process.kill(-server.pid);
-  } catch {
-    /* already gone */
-  }
-};
-process.on('exit', stop);
-
+const MODELS = ['starters', 'props'].flatMap(dir =>
+  readdirSync('public/models/' + dir).filter(file => file.endsWith('.glb')).sort().map(file => dir + '/' + file)
+);
+MODELS.push('red-metal-dragon.glb');
 let failures = 0;
-
+const browser = await chromium.launch({
+  ...(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {}),
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
 try {
-  await new Promise((r) => setTimeout(r, 1500));
-
-  const browser = await chromium.launch({
-    args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
-  });
   const page = await browser.newPage();
+  const origin = 'http://probe.localhost';
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    const file = url.pathname.slice(1);
+    if (url.origin !== origin || !(file === 'test/visual/lighting-probe.html' ||
+        file.startsWith('node_modules/three/') || file.startsWith('public/models/'))) {
+      return route.abort();
+    }
+    return route.fulfill({ path: file });
+  });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message.split('\n')[0]));
 
-  await page.goto(`http://localhost:${PORT}/test/visual/lighting-probe.html`, {
+  await page.goto(origin + '/test/visual/lighting-probe.html', {
     waitUntil: 'load',
   });
   await page.waitForFunction('window.__ready === true', { timeout: 30000 });
@@ -120,10 +109,10 @@ try {
   // Contrast against the background, model by model, does separate them.
   console.log(`shipped rig total intensity: ${TOTAL.toFixed(2)} (read from lib/constants/game.ts)`);
   console.log(`control rig (as reported):   ${(0.6 + 0.5 + 0.8).toFixed(2)}\n`);
-  console.log('model       dimLum  shippedLum  gain   bg    coverage');
+  console.log('model                       dimLum  shippedLum  gain   bg    coverage');
 
   for (const name of MODELS) {
-    const url = `/public/models/starters/${name}.glb`;
+    const url = `/public/models/${name}`;
     const lit = await page.evaluate(([u, r]) => window.probe(u, r), [url, RIG]);
     const dim = await page.evaluate(([u, r]) => window.probe(u, r), [url, REPORTED_DIM]);
 
@@ -131,7 +120,7 @@ try {
     const contrast = lit.bgLuminance ? lit.meanLuminance / lit.bgLuminance : 0;
 
     console.log(
-      name.padEnd(11),
+      name.padEnd(27),
       String(dim.meanLuminance).padEnd(7),
       String(lit.meanLuminance).padEnd(11),
       `${gain.toFixed(2)}x`.padEnd(6),
@@ -145,16 +134,8 @@ try {
     if (lit.coverage < 0.02)
       problems.push(`only ${(lit.coverage * 100).toFixed(1)}% of the viewport — is it in frame?`);
     // Contrast against the background is the thing that decides whether a
-    // child can see their character. Measured under the shipped rig: robot
-    // 3.1x (the darkest starter), hero 4.8x, alien 5.7x, astronaut 6.5x.
-    // Under the dim rig robot fell to 1.7x. 2.5 sits between them.
-    //
-    // Note the `gain` column is reported but NOT asserted on. It ranges
-    // 1.45-1.88x depending on how bright the model's own materials are, which
-    // makes it useless as a pass/fail line — an early version of this script
-    // asserted on it and failed the astronaut and alien, both of which are
-    // perfectly visible. Reported because it is informative; not asserted
-    // because it does not discriminate.
+    // child can see the character. A bright character can stay legible even
+    // under dim lighting, so keep the same absolute threshold for every asset.
     if (contrast < 2.5)
       problems.push(
         `only ${contrast.toFixed(1)}x the background luminance — a child would struggle to see it`
@@ -167,23 +148,22 @@ try {
   }
 
   // The metric must be capable of failing, or this script is decoration.
-  // The darkest starter under the rig that shipped when the viewport was
+  // The navy ninja under the rig that shipped when the viewport was
   // reported empty should fall below the threshold.
   const control = await page.evaluate(
     ([u, r]) => window.probe(u, r),
-    ['/public/models/starters/robot.glb', REPORTED_DIM]
+    ['/public/models/starters/ninja.glb', REPORTED_DIM]
   );
   const controlContrast = control.meanLuminance / control.bgLuminance;
-  console.log(`\ncontrol: robot under the dim rig -> ${controlContrast.toFixed(1)}x background`);
+  console.log(`\ncontrol: ninja under the dim rig -> ${controlContrast.toFixed(1)}x background`);
   assert.ok(
     controlContrast < 2.5,
     `the control scored ${controlContrast.toFixed(1)}x, above the failure threshold — ` +
       'this probe can no longer distinguish a dim rig from a lit one, so it proves nothing'
   );
 
-  await browser.close();
 } finally {
-  stop();
+  await browser.close();
 }
 
 if (failures) {

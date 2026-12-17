@@ -96,6 +96,19 @@ for (let i = 0; i < 20; i++) {
 }
 ok(true, 'torso bob never goes negative');
 
+eq(classifyPart('Tail'), 'other', 'leave unmarked tail nodes alone');
+const movement = (name, state = 'walk') => partTransform(classifyPart(name, true), state, 0.2);
+const paw = movement('LegFrontLeft').rotationZ;
+ok(paw > 0, 'paws move in the direction the animal faces');
+eq(movement('LegBackRight').rotationZ, paw, 'diagonal paws move together');
+eq(movement('LegFrontRight').rotationZ, -paw, 'front paws alternate');
+eq(movement('ButterflyWingLeft').rotationY, -movement('ButterflyWingRight').rotationY, 'butterfly folds on its vertical axis');
+eq(movement('WingLeft').rotationZ, -movement('WingRight').rotationZ, 'mirror wing movement');
+eq(movement('Tire0Left', 'idle').rotationZ, 0, 'parked wheels stay still');
+ok(movement('Tire0Left', 'run').rotationZ < 0, 'wheels turn with movement');
+ok(movement('Propeller').rotationX > 0, 'propeller spins on its shaft');
+eq(movement('Tail','stop').rotationY, 0, 'pause restores the tail');
+
 if (failures > 0) {
   console.log(`\n${failures} test(s) failed`);
   process.exit(1);

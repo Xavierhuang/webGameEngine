@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Languages, Check, ChevronDown } from 'lucide-react';
+import { Globe, Languages, Check, ChevronDown } from 'lucide-react';
 import { LOCALES, LOCALE_NAMES, type Locale } from '@/lib/i18n/messages';
 
 /**
@@ -12,7 +12,7 @@ import { LOCALES, LOCALE_NAMES, type Locale } from '@/lib/i18n/messages';
  * overflowed the nav and wrapped the CJK names vertically. Writes a cookie
  * that outranks Accept-Language.
  */
-export function LocaleSwitcher({ current }: { current: Locale }) {
+export function LocaleSwitcher({ current, compact = false }: { current: Locale; compact?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,24 +52,27 @@ export function LocaleSwitcher({ current }: { current: Locale }) {
   };
 
   return (
-    <div ref={ref} className="relative hidden sm:block">
+    <div ref={ref} className={compact ? 'relative' : 'relative hidden sm:block'}>
       <button
         onClick={() => setOpen((v) => !v)}
         disabled={busy}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label="Change language"
-        className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-200 disabled:opacity-60"
+        title={LOCALE_NAMES[current]}
+        className={compact
+          ? 'flex h-10 items-center gap-1.5 rounded-xl px-2 text-sm font-extrabold hover:bg-violet-50 disabled:opacity-60'
+          : 'inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-200 disabled:opacity-60'}
       >
-        <Languages className="h-3.5 w-3.5 text-slate-500" aria-hidden />
-        <span className="whitespace-nowrap">{LOCALE_NAMES[current]}</span>
-        <ChevronDown className={`h-3 w-3 text-slate-500 transition ${open ? 'rotate-180' : ''}`} />
+        {compact ? <Globe size={19} aria-hidden /> : <Languages className="h-3.5 w-3.5 text-slate-500" aria-hidden />}
+        <span className={compact ? 'hidden sm:inline' : 'whitespace-nowrap'}>{compact ? current.toUpperCase() : LOCALE_NAMES[current]}</span>
+        <ChevronDown className={`h-3 w-3 text-slate-500 transition ${compact ? 'hidden sm:block' : ''} ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
         <ul
           role="listbox"
-          className="absolute right-0 z-50 mt-1.5 w-40 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+          className={`absolute z-50 mt-1.5 max-h-[65dvh] w-40 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg ${compact ? 'left-1/2 -translate-x-1/2' : 'end-0'}`}
         >
           {LOCALES.map((locale) => (
             <li key={locale}>

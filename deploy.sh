@@ -53,6 +53,10 @@ if [ -z "$REMOTE" ]; then
   echo 'remote source directory is required'
   exit 1
 fi
+# Use the same app-scoped Node installation as the lingplay service.
+export PATH="/opt/lingplay/runtime/current/bin:$PATH"
+node -e 'if (Number(process.versions.node.split(".")[0]) < 22) throw new Error("Lingplay needs Node.js 22 or newer")'
+echo "  building with Node $(node --version)"
 BUILD_DIR="$(mktemp -d /opt/lingplay/build.XXXXXX)"
 cleanup_stage() {
   rm -rf "$BUILD_DIR"

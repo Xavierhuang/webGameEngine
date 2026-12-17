@@ -11,6 +11,7 @@ const EXPECTATIONS = Object.freeze({
   'app/api/admin/moderation/route.ts': { GET: 'requireAdmin', PATCH: 'requireAdmin' },
   'app/api/admin/users/route.ts': {
     GET: 'requireAdmin',
+    POST: 'requireAdmin',
     PATCH: 'requireAdmin',
     DELETE: 'requireAdmin',
   },

@@ -3,9 +3,12 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Shuffle, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Shuffle, Sparkles, Trophy, Puzzle, Map, Flag, Joystick, Gamepad2, LockKeyhole, GraduationCap } from 'lucide-react';
 import { AppNav } from '@/components/common/AppNav';
-import { PageBackdrop } from '@/components/common/PageBackdrop';
+import { ProjectCover } from '@/components/projects/ProjectCover';
+import { getTutorial } from '@/lib/tutorials/catalog';
+import { localizeTutorial } from '@/lib/tutorials/translations';
+import { useLocale } from '@/components/common/LocaleProvider';
 import { useTranslator } from '@/components/common/LocaleProvider';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { ensureGuestSession } from '@/lib/auth/guestSessionClient';
@@ -37,13 +40,13 @@ const TITLE_NOUNS = [
  * compared with the screen. Blank, with a placeholder inviting them to write
  * one when they have something to describe.
  */
-const GENRES: { value: string; labelKey: MessageKey; emoji: string }[] = [
-  { value: 'platformer', labelKey: 'newProject.genre.platformer', emoji: '🏃' },
-  { value: 'puzzle',     labelKey: 'newProject.genre.puzzle',     emoji: '🧩' },
-  { value: 'adventure',  labelKey: 'newProject.genre.adventure',  emoji: '🗺️' },
-  { value: 'racing',     labelKey: 'newProject.genre.racing',     emoji: '🏎️' },
-  { value: 'arcade',     labelKey: 'newProject.genre.arcade',     emoji: '🕹️' },
-  { value: 'other',      labelKey: 'newProject.genre.other',      emoji: '🎮' },
+const GENRES: { value: string; labelKey: MessageKey; icon: typeof Map }[] = [
+  { value: 'platformer', labelKey: 'newProject.genre.platformer', icon: Trophy },
+  { value: 'puzzle',     labelKey: 'newProject.genre.puzzle',     icon: Puzzle },
+  { value: 'adventure',  labelKey: 'newProject.genre.adventure',  icon: Map },
+  { value: 'racing',     labelKey: 'newProject.genre.racing',     icon: Flag },
+  { value: 'arcade',     labelKey: 'newProject.genre.arcade',     icon: Joystick },
+  { value: 'other',      labelKey: 'newProject.genre.other',      icon: Gamepad2 },
 ];
 
 const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
@@ -70,21 +73,17 @@ function NewProjectPageInner() {
   // Server-render placeholder defaults so hydration matches; useEffect below
   // rerolls to a fresh random combo the moment the client mounts.
   const [title, setTitle] = useState('My Awesome Game');
-  const [description, setDescription] = useState("A super fun game I'm making!");
+  const [description, setDescription] = useState('');
   const [genre, setGenre] = useState('platformer');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  // Localized subtitle: "…just tap Create, or change what you like first."
-  // The {createBold} placeholder wraps a bolded, non-linking word to match
-  // the original design; splitting on the marker keeps translation-agnostic
-  // word order (e.g. Chinese moves "创建" to the end).
-  const subtitleTemplate = t('newProject.subtitle');
-  const [subtitleBefore, subtitleAfter] = subtitleTemplate.includes('{createBold}')
-    ? subtitleTemplate.split('{createBold}')
-    : [subtitleTemplate, ''];
+  const locale = useLocale();
+  const selected = GENRES.find((item) => item.value === genre) ?? GENRES[0];
+  const tutorial = getTutorial(searchParams.get('tutorial') ?? '');
+  const lesson = tutorial ? localizeTutorial(tutorial, locale) : null;
 
   useEffect(() => {
     const d = randomDefaults();
@@ -101,14 +100,14 @@ function NewProjectPageInner() {
   }, [searchParams]);
 
   const shuffle = () => {
-    const d = randomDefaults();
-    setTitle(d.title);
-    setDescription(d.description);
-    setGenre(d.genre);
+    const next = randomTitle();
+    // Guarantee a new name even if the random draw repeats.
+    setTitle(next === title ? (next.startsWith('Super ') ? 'Magic ' : 'Super ') + next.split(' ')[1] : next);
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || !title.trim()) return;
     setLoading(true);
     setError(null);
 
@@ -118,8 +117,8 @@ function NewProjectPageInner() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title,
-          description: description || null,
+          title: title.trim(),
+          description: description.trim() || null,
           genre: genre || null,
         }),
       });
@@ -130,153 +129,89 @@ function NewProjectPageInner() {
         throw new Error(data.error || t('newProject.error.default'));
       }
 
-      if (data.project) {
-        const tutorial = searchParams?.get('tutorial');
+      if (data.project?.id) {
         router.push(
           tutorial
-            ? `/editor/${data.project.id}?tutorial=${encodeURIComponent(tutorial)}`
+            ? `/editor/${data.project.id}?tutorial=${encodeURIComponent(tutorial.id)}`
             : `/editor/${data.project.id}`,
         );
+        return;
       }
-    } catch (err: any) {
-      setError(err.message || t('newProject.error.default'));
-    } finally {
+      throw new Error(t('newProject.error.default'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('newProject.error.default'));
       setLoading(false);
     }
   };
 
   return (
-    <div className="relative min-h-screen bg-white overflow-hidden">
+    <div className="studio-body studio-page">
       <AppNav />
-      <PageBackdrop />
-
-      <div className="relative max-w-2xl mx-auto px-6 pt-8 pb-16">
-        <Link
-          href="/projects"
-          className="inline-flex items-center gap-2 text-slate-600 hover:text-slate-900 text-sm font-medium mb-6"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {t('newProject.back')}
+      <main className="mx-auto max-w-6xl px-5 pb-14 pt-7 sm:px-9">
+        <Link href="/projects" className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-violet-700">
+          <ArrowLeft size={17} className="rtl:rotate-180" />{t('newProject.back')}
         </Link>
-
-        <Link
-          href="/worlds/new"
-          className="mb-5 flex items-center justify-between gap-4 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-950 transition hover:border-sky-300 hover:bg-sky-100"
-        >
-          <span>
-            <span className="block text-xs font-bold uppercase tracking-wider text-sky-700">{t('worlds.eyebrow')}</span>
-            {t('newProject.createWorld')}
-          </span>
-          <Sparkles className="h-5 w-5" />
-        </Link>
-
-        <div className="rounded-3xl border border-slate-200 bg-white shadow-xl p-8">
-          <div className="flex items-start justify-between gap-4 mb-6">
-            <div>
-              <div className="text-sm font-semibold text-slate-500 uppercase tracking-wider">
-                {t('newProject.eyebrow')}
+        <div className="mt-6 grid items-start gap-8 lg:grid-cols-[1.45fr_1fr] lg:gap-14">
+          <form onSubmit={handleCreate} className="studio-panel space-y-5 p-5 sm:space-y-6 sm:p-9">
+            <header>
+              <span className="studio-kicker">{t('newProject.eyebrow')}</span>
+              <h1 className="studio-heading mt-1">{t('newProject.title')}</h1>
+            </header>
+            {lesson && (
+              <div className="flex items-center gap-3 rounded-2xl bg-violet-50 p-4 font-bold text-violet-800">
+                <GraduationCap aria-hidden />{lesson.title}
               </div>
-              <h1 className="mt-1 text-3xl font-black tracking-tight text-slate-900">
-                {t('projects.blankGame')}
-              </h1>
-              <p className="mt-2 text-slate-600 text-sm">
-                {subtitleBefore}
-                <span className="font-semibold text-slate-900">{t('newProject.createInline')}</span>
-                {subtitleAfter}
-              </p>
+            )}
+            <div>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="game-name" className="font-extrabold">{t('newProject.field.title')}</label>
+                <button type="button" onClick={shuffle} title={t('newProject.shuffleTitle')} className="inline-flex items-center gap-2 rounded-lg bg-violet-50 px-3 py-1.5 text-sm font-extrabold text-violet-700 hover:bg-violet-100">
+                  <Shuffle size={16} />{t('newProject.shuffle')}
+                </button>
+              </div>
+              <input type="text" id="game-name" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={50}
+                className="studio-input text-lg font-bold" placeholder={t('newProject.field.titlePlaceholder')} />
             </div>
-            <button
-              type="button"
-              onClick={shuffle}
-              title={t('newProject.shuffleTitle')}
-              className="shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 border border-slate-200 hover:border-slate-300 hover:bg-slate-50 rounded-full px-3 py-2 transition"
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              {t('newProject.shuffle')}
-            </button>
-          </div>
-
-          <form onSubmit={handleCreate} className="space-y-5">
-            <Field label={t('newProject.field.title')}>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                required
-                maxLength={50}
-                className="w-full px-4 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-900 focus:border-transparent bg-white text-slate-900"
-                placeholder={t('newProject.field.titlePlaceholder')}
-              />
-            </Field>
-
-            <Field label={t('newProject.field.description')} hint={t('newProject.field.descriptionHint')}>
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                maxLength={500}
-                rows={3}
-                className="w-full px-4 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-900 focus:border-transparent bg-white text-slate-900 resize-none"
-                placeholder={t('newProject.field.descriptionPlaceholder')}
-              />
-            </Field>
-
-            <Field label={t('newProject.field.genre')}>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                {GENRES.map((g) => (
-                  <button
-                    key={g.value}
-                    type="button"
-                    onClick={() => setGenre(g.value)}
-                    className={`flex flex-col items-center gap-1 py-2.5 rounded-xl border text-xs font-medium transition ${
-                      genre === g.value
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 hover:border-slate-300 text-slate-700'
-                    }`}
-                  >
-                    <span className="text-lg">{g.emoji}</span>
-                    {t(g.labelKey)}
+            <fieldset>
+              <legend className="mb-2 font-extrabold">{t('newProject.field.genre')}</legend>
+              <div className="grid grid-cols-3 gap-2">
+                {GENRES.map(({ value, labelKey, icon: Icon }) => (
+                  <button key={value} type="button" aria-pressed={genre === value} onClick={() => setGenre(value)}
+                    className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-slate-100 px-1 py-3 text-xs font-extrabold text-slate-600 transition hover:border-violet-200 aria-pressed:border-violet-500 aria-pressed:bg-violet-50 aria-pressed:text-violet-700 sm:flex-row sm:text-sm">
+                    <Icon size={20} aria-hidden />{t(labelKey)}
                   </button>
                 ))}
               </div>
-            </Field>
-
-            {error && (
-              <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading || !title}
-              className="w-full inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white py-3 rounded-full font-semibold shadow-lg shadow-slate-900/10 transition disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <Sparkles className="w-4 h-4" />
-              {loading ? t('newProject.submitLoading') : t('newProject.submit')}
+            </fieldset>
+            <div>
+              <label htmlFor="game-description" className="mb-2 block font-extrabold">{t('newProject.field.description')}</label>
+              <textarea id="game-description" value={description} onChange={(e) => setDescription(e.target.value)}
+                maxLength={500} rows={3} className="studio-input resize-y" placeholder={t('newProject.field.descriptionPlaceholder')} />
+            </div>
+            {error && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-800">{error}</p>}
+            <button type="submit" disabled={loading || !title.trim()} className="studio-primary w-full">
+              <Sparkles size={20} />{loading ? t('newProject.submitLoading') : t('newProject.submit')}
             </button>
           </form>
+          <aside className="lg:pt-10">
+            <p className="studio-kicker mb-3">{t('newProject.cover')}</p>
+            <div className="studio-panel overflow-hidden">
+              <div className="relative aspect-video">
+                <ProjectCover genre={genre} />
+                <span className="absolute bottom-4 start-4 rounded-full bg-white px-4 py-1.5 text-sm font-extrabold shadow-sm">{t(selected.labelKey)}</span>
+              </div>
+              <div className="space-y-2 break-words p-6">
+                <h2 className="font-[family-name:var(--display)] text-3xl font-semibold">{title.trim() || t('newProject.field.titlePlaceholder')}</h2>
+                {description.trim() && <p className="line-clamp-4 font-semibold text-slate-600">{description}</p>}
+                <p className="flex items-center gap-2 pt-2 text-sm font-bold text-emerald-700"><LockKeyhole size={16} />{t('home.safety.tile.private')}</p>
+              </div>
+            </div>
+            <Link href="/worlds/new" className="mt-6 flex items-center justify-between gap-4 rounded-2xl border border-violet-200 bg-violet-50 p-5 font-black text-violet-800 hover:bg-violet-100">
+              {t('newProject.createWorld')}<ArrowRight size={20} className="rtl:rotate-180" />
+            </Link>
+          </aside>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-        {label}
-      </label>
-      {children}
-      {hint && <p className="mt-1.5 text-xs text-slate-500">{hint}</p>}
+      </main>
     </div>
   );
 }

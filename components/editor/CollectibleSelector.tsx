@@ -14,16 +14,19 @@ interface CollectibleSelectorProps {
 }
 
 const BASIC_COLLECTIBLES = [
-  { id: 'coin', name: 'Coin', color: '#FBBF24', shape: 'cylinder', size: 40, description: 'Classic gold coin' },
-  { id: 'orb', name: 'Orb', color: '#60A5FA', shape: 'sphere', size: 35, description: 'Glowing orb' },
-  { id: 'gem', name: 'Gem', color: '#A78BFA', shape: 'box', size: 30, description: 'Precious gem' },
-  { id: 'ring', name: 'Ring', color: '#F59E0B', shape: 'torus', size: 35, description: 'Treasure ring' },
+  { id: 'coin', name: 'Coin', color: '#FBBF24', size: 40, description: 'Classic gold coin' },
+  { id: 'orb', name: 'Orb', color: '#60A5FA', size: 35, description: 'Glowing orb' },
+  { id: 'gem', name: 'Gem', color: '#A78BFA', size: 30, description: 'Precious gem' },
+  { id: 'ring', name: 'Ring', color: '#F59E0B', size: 35, description: 'Treasure ring' },
 ];
 
 const FANCY_COLLECTIBLES = [
-  { id: 'star', name: 'Star', color: '#FCD34D', shape: 'cone', size: 30, description: 'Bonus star' },
-  { id: 'ruby', name: 'Ruby', color: '#EF4444', shape: 'pyramid', size: 32, description: 'Rare ruby' },
-  { id: 'capsule', name: 'Potion', color: '#10B981', shape: 'capsule', size: 35, description: 'Healing potion' },
+  { id: 'treat', name: 'Pet Treat', color: '#FFBB59', size: 45, description: 'Paw-print biscuit' },
+  { id: 'sparkle-ball', name: 'Sparkle Ball', color: '#FF515C', size: 45, description: 'Starry fetch ball' },
+  { id: 'finish-flag', name: 'Finish Flag', color: '#19203F', size: 85, description: 'Checkered race flag' },
+  { id: 'star', name: 'Star', color: '#FCD34D', size: 30, description: 'Bonus star' },
+  { id: 'ruby', name: 'Ruby', color: '#EF4444', size: 32, description: 'Rare ruby' },
+  { id: 'capsule', name: 'Potion', color: '#10B981', size: 35, description: 'Healing potion' },
 ];
 
 export default function CollectibleSelector({
@@ -66,14 +69,16 @@ export default function CollectibleSelector({
                   id: item.id,
                   name: item.name,
                   color: item.color,
-                  shape: item.shape,
+                  shape: 'model',
+                  model_url: `/models/props/${item.id}.glb`,
                   size: item.size,
                   description: item.description,
                 });
                 onClose();
               }}
             >
-              <ShapePreview shape={item.shape} color={item.color} />
+              <ShapePreview shape="model" color={item.color} modelUrl={`/models/props/${item.id}.glb`}
+                modelBounds={{ min: { x: -0.5, y: -0.5, z: -0.5 }, max: { x: 0.5, y: 0.5, z: 0.5 } }} />
             </SelectorTile>
           ))}
         </div>

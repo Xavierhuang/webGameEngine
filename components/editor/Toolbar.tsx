@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Circle, Star, User, Music, Sparkles, Plus } from 'lucide-react';
+import { Box, Circle, Star, User, Music, Sparkles } from 'lucide-react';
 import { useTranslator } from '../common/LocaleProvider';
 import { PALETTE } from '../common/design';
 
@@ -58,57 +58,38 @@ const TOOLBAR_LABELS: Record<string, any> = {
 export default function Toolbar({ onAddObject, onOpenAI }: ToolbarProps) {
   const t = useTranslator();
   return (
-    <div className="p-4">
-      <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-2">
-        {t('toolbar.addToScene')}
-      </div>
-      <div className="space-y-1.5">
+    <div className="p-3">
+      <h2 className="mb-2 ps-1 text-sm font-black">{t('toolbar.addToScene')}</h2>
+      <div className="grid grid-cols-2 gap-2">
         {GAME_OBJECTS.map((obj) => {
           const Icon = obj.icon;
           return (
             <button
               key={obj.type}
               onClick={() => onAddObject(obj.type)}
-              className="w-full group flex items-center gap-3 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm p-2.5 transition text-left"
-            >
-              <span
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-white shrink-0"
-                style={{ background: obj.accent }}
-              >
-                <Icon className="w-4 h-4" />
+              title={t(TOOLBAR_DESCRIPTIONS[obj.type])}
+              className="group flex min-h-[70px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border border-violet-100 bg-white p-1.5 text-center text-xs font-extrabold hover:border-violet-300 hover:bg-violet-50">
+              <span className="grid size-8 place-items-center rounded-xl text-white transition-transform motion-safe:group-hover:scale-110" style={{ background: obj.accent }}>
+                <Icon size={18} />
               </span>
-              <span className="flex-1 min-w-0">
-                <span className="block font-semibold text-slate-900 text-sm truncate">
-                  {TOOLBAR_LABELS[obj.type] ? t(TOOLBAR_LABELS[obj.type]) : obj.name}
-                </span>
-                <span className="block text-[11px] text-slate-500 truncate">
-                  {TOOLBAR_DESCRIPTIONS[obj.type] ? t(TOOLBAR_DESCRIPTIONS[obj.type]) : obj.description}
-                </span>
-              </span>
-              <Plus className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 transition" />
+              <span className="max-w-full break-words">{t(TOOLBAR_LABELS[obj.type])}</span>
             </button>
           );
         })}
       </div>
 
       {onOpenAI && (
-        <div className="mt-6 pt-6 border-t border-slate-200">
-          <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-2">
-            {t('toolbar.orDescribe')}
-          </div>
+        <div className="mt-3">
           <button
-            onClick={onOpenAI}
+            onClick={onOpenAI} title={t('toolbar.askAIHint')}
             className="w-full inline-flex items-center justify-center gap-2 text-sm font-semibold text-white rounded-xl py-3 shadow-sm transition hover:opacity-95"
             style={{
-              background: `linear-gradient(135deg, ${PALETTE.ai}, ${PALETTE.motion})`,
+              background: `linear-gradient(115deg, #6635cf, #8050ef)`,
             }}
           >
             <Sparkles className="w-4 h-4" />
             {t('toolbar.askAI')}
           </button>
-          <p className="mt-2 text-[11px] text-slate-500 leading-snug">
-            {t('toolbar.askAIHint')}
-          </p>
         </div>
       )}
     </div>

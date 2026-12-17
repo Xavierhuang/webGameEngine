@@ -22,6 +22,10 @@ export function buildCharacterVisual(character: CharacterVisualInput): {
       shape: 'model',
       model_url: character.model_url,
       thumbnail_url: character.thumbnail_url,
+      // The original butterfly's wings span Z. Face them toward the player.
+      ...(character.model_url === '/models/starters/butterfly.glb'
+        ? { rotation: { x: 0, y: -90, z: 0 } }
+        : {}),
       size,
       ...(character.model_bounds ? { model_bounds: character.model_bounds } : {}),
       ...(character.model_origin_offset

@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { accountEmail } from '@/lib/auth/enrollment';
+import { accountLink } from '@/lib/email/links';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { createResetRequest, passwordResetEmail } from '@/lib/auth/passwordReset';
-import { sendEmail } from '@/lib/email/send';
+import { isEmailConfigured, sendEmail } from '@/lib/email/send';
 import { rateLimit, clientKey, retryMessage } from '@/lib/safety/rateLimit';
 
 /**
@@ -19,21 +21,26 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const { email } = await request.json();
-    if (typeof email !== 'string' || !email.includes('@')) {
-      return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 });
+    const email = accountEmail((await request.json()).email);
+    if (!email) return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 });
+    if (!isEmailConfigured()) {
+      return NextResponse.json({ error: 'Email recovery is unavailable. Please try again later.' }, { status: 503 });
     }
-
-    const token = await createResetRequest(email);
-    if (token) {
-      const url = `${request.nextUrl.origin}/auth/reset-password?token=${token}`;
-      await sendEmail({ to: email.trim().toLowerCase(), ...passwordResetEmail(url) });
-    }
-
-    // Identical response either way — see the note above.
+    const origin = request.nextUrl.origin;
+    // Account lookup and delivery both run after the same public response.
+    after(async () => {
+      try {
+        const reset = await createResetRequest(email);
+        if (!reset) return;
+        const url = accountLink('/auth/reset-password', reset.token, origin);
+        await sendEmail({ to: reset.recipient, ...passwordResetEmail(url) });
+      } catch {
+        console.error('[auth] Could not process a password reset request');
+      }
+    });
     return NextResponse.json({
       ok: true,
-      message: "If that email has an account, we've sent a reset link.",
+      message: 'If this address has an account, look for a reset link in your inbox. Check spam or try again later if it doesn’t arrive.',
     });
   } catch (error: any) {
     console.error('Forgot-password error:', error);

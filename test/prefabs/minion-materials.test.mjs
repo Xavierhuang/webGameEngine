@@ -59,7 +59,7 @@ globalThis.document = {
 };
 
 const require = createRequire(import.meta.url);
-const { MINION_MODEL_URL, repairMinionMaterials } = require('../.build/lib/models/minionMaterials.js');
+const { MINION_MODEL_URL, MINION_LEGACY_FBX_URL, repairMinionMaterials } = require('../.build/lib/models/minionMaterials.js');
 const { BackSide, BoxGeometry, LoadingManager, Mesh, MeshLambertMaterial, Texture } = await import('three');
 const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js');
 
@@ -93,7 +93,9 @@ unknownMaterial.name = 'futureMaterial';
 const unknownMesh = new Mesh(new BoxGeometry(), unknownMaterial);
 repaired.add(unknownMesh);
 
-eq(MINION_MODEL_URL, '/models/minion/FBX/Minion_FBX.fbx', 'Minion URL remains the exact built-in model path');
+eq(MINION_MODEL_URL, '/models/minion/minion.glb', 'Minion URL is the converted GLB');
+eq(MINION_LEGACY_FBX_URL, '/models/minion/FBX/Minion_FBX.fbx', 'the FBX source path is still known');
+eq(repairMinionMaterials(repaired.clone(), MINION_LEGACY_FBX_URL), true, 'the legacy FBX URL is still repaired');
 eq(repairMinionMaterials(repaired, MINION_MODEL_URL), true, 'Minion URL is repaired');
 eq(material(repairedBody).color.getHexString(), 'f5d328', 'body becomes Minion yellow');
 eq(material(repaired.getObjectByName('pCylinder13')).color.getHexString(), 'f5d328', 'left arm becomes yellow');

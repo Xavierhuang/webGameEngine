@@ -33,11 +33,11 @@ function FollowerBubble({
   const tailChar = bubble.style === 'say' ? '▾' : '⋯';
   return (
     <group ref={groupRef} renderOrder={999}>
-      <Html center distanceFactor={10} zIndexRange={[40, 20]} occlude={false}>
+      <Html center distanceFactor={10} zIndexRange={[12, 8]} style={{ pointerEvents: "none" }} occlude={false}>
         <div
           style={{
             background: 'white', color: '#111', border, borderRadius: 12, padding: '6px 10px',
-            fontFamily: 'system-ui, sans-serif', fontSize: 13, maxWidth: 200, minWidth: 40,
+            fontFamily: 'system-ui, sans-serif', fontSize: 13, width: 'max-content', maxWidth: 'min(220px, 50vw)', minWidth: 40, overflowWrap: 'anywhere',
             whiteSpace: 'pre-wrap', textAlign: 'center', pointerEvents: 'none', userSelect: 'none',
             boxShadow: '0 2px 6px rgba(0,0,0,0.25)', position: 'relative',
           }}

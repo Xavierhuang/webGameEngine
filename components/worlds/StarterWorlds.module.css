@@ -1,0 +1,125 @@
+.worlds :is(a, button):focus-visible { outline: 3px solid #8154f4; outline-offset: 3px; }
+.sectionHeading, .sectionHeading h2, .controls:not([hidden]), .inlineLink { display: flex; align-items: center; }
+.sectionHeading h2 { font: 620 clamp(1.9rem, 2.8vw, 2.5rem)/1.15 var(--display); letter-spacing: -.02em; }
+.card h3 { font: 570 1.32rem/1.2 var(--display); }
+
+.worlds { padding-block: 1.5rem 4rem; }
+.sectionHeading { justify-content: space-between; gap: 1rem; }
+.sectionHeading h2 { gap: .77rem; }
+.sectionHeading h2 svg { color: var(--purple); fill: #eeeaff; transform: rotate(-9deg); }
+.controls { gap: .65rem; }
+.controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid #e2def0;
+  border-radius: 50%;
+  color: var(--ink);
+  background: white;
+  transition: background .2s;
+}
+.controls button:disabled { cursor: default; color: #bab7ca; }
+.controls button:enabled:hover { color: var(--purple); background: #f2eeff; }
+.track {
+  --gap: clamp(1rem, 1.65vw, 1.55rem);
+  --count: 4;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - (var(--count) - 1) * var(--gap)) / var(--count));
+  gap: var(--gap);
+  margin-inline: -.5rem;
+  padding: 1.4rem .5rem 1.65rem;
+  scroll-padding-inline: .5rem;
+  scroll-snap-type: x mandatory;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.track::-webkit-scrollbar { display: none; }
+.card {
+  scroll-snap-align: start;
+  background: white;
+  border-radius: 1.35rem;
+  box-shadow: 0 0 0 1.5px #eeebf6, 0 8px 18px -9px #211d4526;
+}
+.card > button {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.73;
+  background: #eeebf6;
+  border-radius: 1.35rem 1.35rem 0 0;
+  overflow: hidden;
+}
+.card > button img { width: 100%; height: 100%; object-fit: cover; transition: transform .35s; }
+.card > button:hover img { transform: scale(1.045); }
+.card > button span {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset-inline-end: .8rem;
+  bottom: .8rem;
+  width: 40px;
+  height: 40px;
+  background: #fffe;
+  border-radius: 50%;
+  color: #623ad5;
+  box-shadow: 0 3px 12px #1e104528;
+}
+.card > button:hover span { color: white; background: var(--purple); }
+.card > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.18rem;
+  border-radius: 0 0 1.35rem 1.35rem;
+  gap: .6rem;
+}
+.card > a p { color: #696484; font-size: .93rem; font-weight: 650; margin-top: .2rem; }
+.card > a svg { color: var(--purple); flex: none; }
+.card > a:hover { background-color: #f9f7ff; color: #5b34cb; }
+.inlineLink { width: fit-content; gap: .5rem; color: #6034d2; font-size: 1.06rem; font-weight: 850; }
+.inlineLink:hover { text-decoration: underline; text-underline-offset: .24em; }
+.worlds > .inlineLink { margin-inline: auto; }
+
+.expanded { padding-block: .5rem 2rem; }
+.expanded .sectionHeading h2 { font-size: 1.8rem; }
+.expanded .card > a { align-items: start; padding: 1rem; }
+.expanded .card > a svg { margin-top: .2rem; }
+.expanded .card p { font-size: .86rem; line-height: 1.45; margin-block: .5rem; }
+.expanded .card small { font-weight: 850; color: #6337ca; }
+.worlds:dir(rtl) :is(.controls svg, .card a svg) { transform: scaleX(-1); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .track { scroll-behavior: smooth; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .worlds * { transition: none; }
+  .card > button:hover img { transform: none; }
+}
+@media (min-width: 1250px) {
+  .expanded .track { --count: 5; }
+}
+@media (max-width: 1140px) {
+  .card > a { padding: .9rem; }
+  .card h3 { font-size: 1.2rem; }
+}
+@media (max-width: 1023px) {
+  .track { --count: 3; }
+}
+@media (max-width: 800px) {
+  .worlds { padding-block: 1.25rem 2.6rem; }
+  .track { --count: 2; }
+}
+@media (max-width: 540px) {
+  .track { grid-auto-columns: 83%; padding-top: 1.1rem; }
+  .sectionHeading h2 { font-size: 1.72rem; }
+  .sectionHeading h2, .controls { gap: .45rem; }
+  .sectionHeading h2 svg { width: 25px; }
+  .controls button { width: 38px; height: 38px; }
+  .controls svg { width: 20px; }
+}
+@media (max-width: 374px) {
+  .sectionHeading h2 svg { display: none; }
+  .sectionHeading { gap: .5rem; }
+}

@@ -78,6 +78,7 @@ const SUITES = [
 
   // The COPPA parental-consent state machine, against real MySQL.
   'test/api/consent-flow.mjs',
+  'test/api/account-mail.mjs',
 ];
 
 /**

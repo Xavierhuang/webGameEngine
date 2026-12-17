@@ -1,3 +1,4 @@
+import { groupRows } from '@/lib/projects/groupRows';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne } from '@/lib/mysql/server';
 import { chatWithAI } from '@/lib/ai/claude';
@@ -60,7 +61,9 @@ export async function POST(request: NextRequest) {
       id: string;
       title: string;
       description: string | null;
-    }>('SELECT id, title, description FROM projects WHERE id = ?', [projectId]);
+      template_id: string | null;
+    }>(`SELECT p.id, p.title, p.description, w.template_id FROM projects p
+        LEFT JOIN project_worlds w ON w.project_id = p.id WHERE p.id = ?`, [projectId]);
 
     if (!project) {
       return NextResponse.json({ error: 'Project not found' }, { status: 404 });
@@ -71,7 +74,7 @@ export async function POST(request: NextRequest) {
       id: string;
       name: string;
       background_color: string;
-    }>('SELECT id, name, background_color FROM scenes WHERE project_id = ?', [projectId]);
+    }>('SELECT id, name, background_color FROM scenes WHERE project_id = ? ORDER BY order_index, id', [projectId]);
 
     const sceneIds = scenes.map((s) => s.id);
     const gameObjects = sceneIds.length > 0
@@ -82,10 +85,11 @@ export async function POST(request: NextRequest) {
           name: string;
           position_x: number;
           position_y: number;
+          position_z: number;
         }>(
-          `SELECT id, scene_id, type, name, position_x, position_y 
-           FROM game_objects 
-           WHERE scene_id IN (${sceneIds.map(() => '?').join(',')})`,
+          `SELECT id, scene_id, type, name, position_x, position_y, position_z
+           FROM game_objects
+           WHERE scene_id IN (${sceneIds.map(() => '?').join(',')}) ORDER BY order_index, id`,
           sceneIds
         )
       : [];
@@ -95,24 +99,27 @@ export async function POST(request: NextRequest) {
       game_object_id: string | null;
       block_type: string;
       category: string;
-    }>('SELECT id, game_object_id, block_type, category FROM logic_blocks WHERE project_id = ? LIMIT 50', [projectId]);
+    }>('SELECT id, game_object_id, block_type, category FROM logic_blocks WHERE project_id = ? ORDER BY game_object_id, order_index, id LIMIT 50', [projectId]);
+
+    const byScene = groupRows(gameObjects, (object) => object.scene_id);
+    const byObject = groupRows(logicBlocks, (block) => block.game_object_id);
 
     // Build project context for AI
     const projectContext = {
+      coordinates: project.template_id ? 'world' as const : 'legacy' as const,
       title: project.title,
       description: project.description,
       scenes: scenes.map((scene) => ({
         id: scene.id,
         name: scene.name,
         background_color: scene.background_color,
-        game_objects: gameObjects
-          .filter((go) => go.scene_id === scene.id)
+        game_objects: (byScene.get(scene.id) ?? [])
           .map((go) => ({
             id: go.id,
             type: go.type,
             name: go.name,
-            position: { x: go.position_x, y: go.position_y },
-            logic_blocks: logicBlocks.filter((lb) => lb.game_object_id === go.id),
+            position: { x: go.position_x, y: go.position_y, z: go.position_z },
+            logic_blocks: (byObject.get(go.id) ?? []),
           })),
       })),
     };

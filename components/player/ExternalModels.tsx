@@ -6,6 +6,7 @@
  * grown to ten components in one file.
  */
 
+import { catalogModelUrl } from '../../lib/models/catalogUrls';
 import { useMemo } from 'react';
 import { useLoader } from '@react-three/fiber';
 import { Box, useGLTF } from '@react-three/drei';
@@ -25,7 +26,7 @@ export type ExtModelProps = {
 };
 
 function GLTFExtModel({ modelUrl, meshRef, position, rotation, scale }: ExtModelProps) {
-  const gltf = useGLTF(modelUrl) as any;
+  const gltf = useGLTF(catalogModelUrl(modelUrl)) as any;
   // useGLTF caches one source scene per URL. A collectible can share its URL
   // with siblings, but Three.js can parent one Object3D only once; cloning
   // keeps each render and touch collider at its own authored position.

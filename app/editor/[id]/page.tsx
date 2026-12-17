@@ -1,3 +1,4 @@
+import { groupRows } from '@/lib/projects/groupRows';
 import { notFound } from 'next/navigation';
 import { query, queryOne } from '@/lib/mysql/server';
 import { resolveCurrentActor } from '@/lib/auth/actor';
@@ -107,7 +108,7 @@ export default async function EditorPage({ params }: EditorPageProps) {
         created_at: Date;
         updated_at: Date;
       }>(
-        `SELECT * FROM game_objects WHERE scene_id IN (${sceneIds.map(() => '?').join(',')})`,
+        `SELECT * FROM game_objects WHERE scene_id IN (${sceneIds.map(() => '?').join(',')}) ORDER BY order_index, created_at`,
         sceneIds
       )
     : [];
@@ -157,28 +158,28 @@ export default async function EditorPage({ params }: EditorPageProps) {
     created_at: Date;
   }>('SELECT * FROM assets WHERE project_id = ?', [id]);
 
+  const byScene = groupRows(gameObjects, (object) => object.scene_id);
+  const byObject = groupRows(logicBlocks, (block) => block.game_object_id);
+
   // Structure the response with nested relations (mirrors what a single Supabase select-with-joins used to return)
   const projectWithRelations = {
     ...project,
     scenes: scenes.map((scene) => ({
       ...scene,
-      game_objects: gameObjects
-        .filter((go) => go.scene_id === scene.id)
+      game_objects: (byScene.get(scene.id) ?? [])
         .map((go) => ({
           ...go,
           // The column is free text in MySQL; the editor and player agree on
           // the union. Casting at the boundary keeps every consumer typed.
           type: go.type as GameObjectType,
-          logic_blocks: logicBlocks.filter(
-            (lb) => lb.game_object_id === go.id
-          ),
+          logic_blocks: (byObject.get(go.id) ?? []),
         })),
     })),
     assets,
   };
 
   return (
-    <MobileEditorGate>
+    <MobileEditorGate projectId={id}>
       <GameEditor
         projectId={id}
         initialData={projectWithRelations as EditorProject}

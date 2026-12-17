@@ -10,19 +10,25 @@ import {
 export const GRAVITY = PHYSICS.GRAVITY;
 export const JUMP_FORCE = PHYSICS.JUMP_FORCE;
 
-/**
- * Convert a horizontal movement vector into the yaw for Lingplay's starter
- * characters, which face local positive Z. No movement keeps the last direction so a player
- * character does not snap back to its spawn orientation after each key press.
- */
-export function facingYawForMovement(moveX: number, moveZ: number, previousYaw = 0): number {
+/** Most starters face local +Z. The car's headlights are on local +X. */
+export function modelForwardYaw(modelUrl?: string | null): number {
+  return modelUrl?.split(/[?#]/, 1)[0] === '/models/starters/car.glb' ? Math.PI / 2 : 0;
+}
+
+/** Keep the previous rotation at rest so releasing a key never turns the model. */
+export function facingYawForMovement(
+  moveX: number,
+  moveZ: number,
+  previousYaw = 0,
+  forwardYaw = 0,
+): number {
   const x = Number.isFinite(moveX) ? moveX : 0;
   const z = Number.isFinite(moveZ) ? moveZ : 0;
   if (Math.hypot(x, z) < 0.0001) return Number.isFinite(previousYaw) ? previousYaw : 0;
 
-  const yaw = Math.atan2(x, z);
+  const yaw = Math.atan2(x, z) - forwardYaw;
   if (Object.is(yaw, -0)) return 0;
-  return yaw === -Math.PI ? Math.PI : yaw;
+  return yaw <= -Math.PI ? yaw + Math.PI * 2 : yaw;
 }
 
 export interface MotionState {

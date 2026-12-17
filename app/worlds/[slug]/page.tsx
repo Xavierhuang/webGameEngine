@@ -5,7 +5,6 @@ import { getPublicWorldReleaseSnapshot } from '@/lib/worlds/releaseAccess';
 import PublishedWorldPlayer from '@/components/worlds/PublishedWorldPlayer';
 import { ReportButton } from '@/components/projects/ReportButton';
 import { AppNav } from '@/components/common/AppNav';
-import { PageBackdrop } from '@/components/common/PageBackdrop';
 import type { Project } from '@/types/game';
 
 interface PublicWorldPageProps {
@@ -51,15 +50,14 @@ export default async function PublicWorldPage({ params }: PublicWorldPageProps) 
   } as unknown as Project;
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-white">
+    <div className="studio-body studio-page">
       <AppNav />
-      <PageBackdrop />
       <main className="relative mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8">
         <header className="flex flex-col gap-1">
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-50">{release.title}</h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300">by {release.creatorLabel}</p>
+          <h1 className="studio-heading break-words">{release.title}</h1>
+          <p className="text-sm text-slate-600">by {release.creatorLabel}</p>
           {release.description && (
-            <p className="mt-2 text-base text-slate-700 dark:text-slate-200">{release.description}</p>
+            <p className="mt-2 text-base text-slate-700">{release.description}</p>
           )}
         </header>
 

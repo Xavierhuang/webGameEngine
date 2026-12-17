@@ -10,7 +10,7 @@ import { calculateDragonFitDistance } from './dragonCameraFit';
 
 const DRAGON_HALF_EXTENTS = { width: 2.901, height: 2.1, depth: 1.983 };
 const DRAGON_MARGIN = 0.35;
-const DRAGON_TARGET = new THREE.Vector3(0, -0.85, 0);
+const DRAGON_TARGET = new THREE.Vector3(0, -0.081, 0);
 
 function ModelFallback() {
   return (
@@ -51,7 +51,7 @@ function ResponsiveDragonControls() {
       maxDistance={Math.max(14, minDistance + 3)}
       minPolarAngle={0.55}
       maxPolarAngle={1.55}
-      target={[0, -0.85, 0]}
+      target={DRAGON_TARGET}
     />
   );
 }
@@ -76,7 +76,7 @@ export default function DragonShowcase() {
           <ResponsiveDragonControls />
           <color attach="background" args={['#210809']} />
           <fog attach="fog" args={['#3a100f', 8, 22]} />
-          <hemisphereLight args={['#ffb3a5', '#160506', 1.15]} />
+          <hemisphereLight args={['#ffe3d7', '#664770', 1.65]} />
           <directionalLight castShadow position={[5, 8, 5]} intensity={2.6} shadow-mapSize={[2048, 2048]} />
           <pointLight color="#ff2835" position={[-5, 3, -4]} intensity={20} distance={10} />
           <pointLight color="#ffd5ad" position={[2, 1, 6]} intensity={5} distance={9} />

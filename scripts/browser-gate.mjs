@@ -37,6 +37,9 @@ const SUITES = [
   'test/visual/admin-console.mjs',
   // The creator surfaces smoke.js cannot reach without signing in.
   'test/visual/share-flow.mjs',
+  // The reviewed publish path: share → queue → approve → play → edit →
+  // update → approve again. Promotes a moderator by writing profiles.role.
+  'test/visual/publish-flow.mjs',
   'test/visual/stage-panel.mjs',
   // The gallery actually playing, not merely rendering.
   'test/visual/examples-play.mjs',

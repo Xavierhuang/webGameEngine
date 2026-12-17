@@ -95,6 +95,7 @@ const PROTECTED_SURFACES = Object.freeze({
     enforced('app/admin/reports/page.tsx', { default: 'requireAdmin' }),
     enforced('app/api/admin/users/route.ts', {
       GET: 'requireAdmin',
+      POST: 'requireAdmin',
       PATCH: 'requireAdmin',
       DELETE: 'requireAdmin',
     }),

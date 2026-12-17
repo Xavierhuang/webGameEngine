@@ -63,6 +63,12 @@ export const ui: Record<string, string> = {
   'nav.signOut': 'تسجيل الخروج',
   'nav.startBuilding': 'ابدأ الإنشاء',
 
+  'explore.community': 'ألعاب المجتمع',
+  'explore.clear': 'مسح البحث',
+  'home.worlds.title': 'عوالم البداية',
+  'home.worlds.change': 'تغيير العالم',
+  'home.worlds.previous': 'العوالم السابقة',
+  'home.worlds.next': 'العوالم التالية',
   'explore.title': 'استكشاف',
   'explore.subtitle': 'العب ألعابًا صنعها غيرك — ثم أعد مزجها لتصنع لعبتك.',
   'explore.search': 'ابحث عن ألعاب…',
@@ -71,7 +77,7 @@ export const ui: Record<string, string> = {
   'explore.sort.remixed': 'الأكثر إعادة مزج',
   'explore.sort.played': 'الأكثر لعبًا',
   'explore.empty.title': 'لا توجد ألعاب مشتركة بعد',
-  'explore.empty.body': 'كن الأول — اصنع لعبة ثم اضغط "مشاركة" في المحرر ليلعبها الجميع.',
+  'explore.empty.body': 'جرّب أحد العوالم أعلاه أو اصنع لعبة جديدة من الصفر.',
   'explore.empty.search': 'لا توجد ألعاب تطابق هذا البحث',
   'explore.makeAGame': 'اصنع لعبة',
 

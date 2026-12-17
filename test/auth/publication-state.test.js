@@ -7,12 +7,12 @@ const ROOT = path.resolve(__dirname, '../..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 test('only published is counted and moderation_pending is the review queue', () => {
-  const adminPage = read('app/admin/page.tsx');
-  assert.match(adminPage, /pr\.moderation_status = 'published'[\s\S]*AS published_count/);
-  assert.match(adminPage, /moderation_status = 'published'[\s\S]*AS public_count/);
-
-  const usersRoute = read('app/api/admin/users/route.ts');
-  assert.match(usersRoute, /pr\.moderation_status = 'published'[\s\S]*AS published_count/);
+  const directory = read('lib/auth/adminDirectory.ts');
+  assert.match(directory, /pr\.moderation_status = 'published'[\s\S]*AS published_count/);
+  assert.match(directory, /moderation_status = 'published'[\s\S]*AS published/);
+  for (const file of ['app/admin/page.tsx', 'app/api/admin/users/route.ts']) {
+    assert.match(read(file), /await listAccounts\(admin/);
+  }
 
   const reportsPage = read('app/admin/reports/page.tsx');
   assert.match(reportsPage, /moderation_status = 'moderation_pending'/);

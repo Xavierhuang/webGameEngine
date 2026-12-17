@@ -1,3 +1,4 @@
+import { groupRows } from '@/lib/projects/groupRows';
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveActor } from '@/lib/auth/actor';
 import { AccessError, requireProjectEdit } from '@/lib/auth/access';
@@ -52,14 +53,15 @@ async function loadProjectGraph(projectId: string) {
       objectIds,
     );
 
+  const byScene = groupRows(objects, object => object.scene_id);
+  const byObject = groupRows(logicBlocks, block => block.game_object_id);
   return {
     scenes: scenes.map((scene) => ({
       ...scene,
-      game_objects: objects
-        .filter((object) => object.scene_id === scene.id)
+      game_objects: (byScene.get(scene.id) ?? [])
         .map((object) => ({
           ...object,
-          logic_blocks: logicBlocks.filter((block) => block.game_object_id === object.id),
+          logic_blocks: byObject.get(object.id) ?? [],
         })),
     })),
   };

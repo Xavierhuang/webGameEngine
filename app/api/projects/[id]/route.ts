@@ -1,3 +1,4 @@
+import { groupRows } from '@/lib/projects/groupRows';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne, withTransaction } from '@/lib/mysql/server';
 import { resolveActor } from '@/lib/auth/actor';
@@ -131,6 +132,9 @@ export async function GET(
       created_at: Date;
     }>('SELECT * FROM assets WHERE project_id = ?', [id]);
 
+    const byScene = groupRows(gameObjects, (object) => object.scene_id);
+    const byObject = groupRows(logicBlocks, (block) => block.game_object_id);
+
     // Structure the response with nested relations (mirrors what a single Supabase select-with-joins used to return)
     const projectWithRelations = {
       id: project.id,
@@ -157,8 +161,7 @@ export async function GET(
         lighting_preset: scene.lighting_preset,
         physics_enabled: scene.physics_enabled,
         gravity_y: scene.gravity_y,
-        game_objects: gameObjects
-          .filter((go) => go.scene_id === scene.id)
+        game_objects: (byScene.get(scene.id) ?? [])
           .map((go) => ({
             id: go.id,
             scene_id: go.scene_id,
@@ -178,9 +181,7 @@ export async function GET(
             is_static: go.is_static,
             mass: go.mass,
             properties: go.properties,
-            logic_blocks: logicBlocks.filter(
-              (lb) => lb.game_object_id === go.id
-            ).map((lb) => ({
+            logic_blocks: (byObject.get(go.id) ?? []).map((lb) => ({
               id: lb.id,
               game_object_id: lb.game_object_id,
               block_type: lb.block_type,
@@ -301,7 +302,7 @@ export async function PATCH(
           {
             error: 'Parental permission needed',
             reason:
-              "Because you're under 13, a parent or guardian needs to give permission before you can share games publicly.",
+              "Public sharing is disabled for this account. You can still build, play, and download your game.",
           },
           { status: 403 },
         );

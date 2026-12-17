@@ -3,75 +3,34 @@ import { query, queryOne } from '@/lib/mysql/server';
 import { resolveActor } from '@/lib/auth/actor';
 import { requireAdmin, ownerEmails } from '@/lib/auth/admin';
 import { AdminDeletionError, deleteAdminAccount } from '@/lib/auth/adminDeletion';
-import {
-  canChangeRole,
-  isDisposableAccount,
-  isOwner,
-} from '@/lib/auth/adminAccess';
+import { canChangeRole, isOwner, type AdminActor } from '@/lib/auth/adminAccess';
+import { listAccounts } from '@/lib/auth/adminDirectory';
 
-/**
- * Account administration for the site owner.
- *
- * The only admin surface that existed was the report queue, so there was no way
- * to see who had signed up, promote a moderator, or remove a spam account
- * without opening MySQL on the droplet.
- *
- * Every branch authorises through the pure rules in `lib/auth/adminAccess`
- * rather than re-deriving them here — those rules have their own tests, and a
- * check that only exists inside a route handler is a check nobody can exercise.
- */
-
-interface UserRow {
-  profile_id: string;
-  user_id: string;
-  email: string;
-  display_name: string | null;
-  username: string | null;
-  role: string;
-  created_at: Date;
-  project_count: number;
-  published_count: number;
+// Keep account search terms (which can be email addresses) out of URL logs.
+export async function POST(request: NextRequest) {
+  const actor = await resolveActor(request);
+  const admin = await requireAdmin(actor);
+  if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const params = new URLSearchParams(await request.text());
+  return directoryResponse(admin, params);
 }
 
 export async function GET(request: NextRequest) {
+  const actor = await resolveActor(request);
+  const admin = await requireAdmin(actor);
+  if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  return directoryResponse(admin, request.nextUrl.searchParams);
+}
+
+async function directoryResponse(admin: AdminActor, params: URLSearchParams) {
   try {
-    const actor = await resolveActor(request);
-    const admin = await requireAdmin(actor);
-    if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-
-    const users = await query<UserRow>(
-      `SELECT p.id                AS profile_id,
-              u.id                AS user_id,
-              u.email             AS email,
-              p.display_name      AS display_name,
-              p.username          AS username,
-              p.role              AS role,
-              u.created_at        AS created_at,
-              COUNT(pr.id)                                          AS project_count,
-              SUM(CASE WHEN pr.visibility = 'public' AND pr.moderation_status = 'published'
-                       THEN 1 ELSE 0 END) AS published_count
-         FROM profiles p
-         JOIN users u    ON u.id = p.user_id
-    LEFT JOIN projects pr ON pr.owner_id = p.id
-     GROUP BY p.id, u.id, u.email, p.display_name, p.username, p.role, u.created_at
-     ORDER BY u.created_at DESC
-        LIMIT 500`
-    );
-
-    const owners = ownerEmails();
+    const directory = await listAccounts(admin, params);
     return NextResponse.json({
-      users: users.map((u) => ({
-        ...u,
-        project_count: Number(u.project_count) || 0,
-        published_count: Number(u.published_count) || 0,
-        is_owner: isOwner({ email: u.email }, owners),
-        is_disposable: isDisposableAccount(u.email),
-        is_self: u.profile_id === admin.id,
-      })),
-      actor: { id: admin.id, email: admin.email, isOwner: isOwner(admin, owners) },
-    });
-  } catch (error: any) {
-    console.error('Error listing users:', error);
+      ...directory,
+      actor: { id: admin.id, email: admin.email, isOwner: isOwner(admin, ownerEmails()) },
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch {
+    console.error('[admin] Could not load account directory');
     return NextResponse.json({ error: 'Failed to list users' }, { status: 500 });
   }
 }

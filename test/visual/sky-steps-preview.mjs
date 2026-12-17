@@ -1,67 +1,65 @@
 /**
- * Focused production-safe journey for the unpersisted Sky Steps preview.
- *
- * It proves the route a child sees in the starter picker: one ordinary jump
- * lands on the first raised platform, then a short walk collects its star.
- * No project is created or saved.
+ * Verify the no-save Sky Steps preview with actual keyboard input. Fall off
+ * the island, restart, land on all three steps and reach the portal.
  *
  *   node test/visual/sky-steps-preview.mjs [baseUrl]
  */
 import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
 
 const baseUrl = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const browser = await chromium.launch({
+  ...(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {}),
   headless: true,
-  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(`${baseUrl}/worlds/new`, { waitUntil: 'networkidle' });
-  console.log('opened picker');
+  await page.goto(baseUrl + '/worlds/new', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Preview Sky Steps' }).click();
-  console.log('opened preview');
   await page.getByRole('button', { name: 'Start game' }).click();
-  console.log('started game');
 
-  const runtime = page.locator('[data-testid="game-runtime-state"]');
-  await runtime.waitFor({ timeout: 15_000 });
+  // The DOM output mounts before WebGL has loaded the first model. Only
+  // issue movement once the physics loop reports an actual landing.
+  const runtime = page.getByTestId('game-runtime-state');
+  const waitForState = (attribute, value) => page.waitForFunction(({ attribute, value }) => {
+    const el = document.querySelector('[data-testid="game-runtime-state"]');
+    if (el?.dataset.outcomeState === 'lost' && value !== 'lost') throw Error('Fell off the course');
+    return el?.dataset[attribute] === value;
+  }, { attribute, value }, { timeout: 12000 });
+  await waitForState('groundedPlatformName', 'Starting Island');
+  await page.keyboard.down('ArrowUp');
+  await waitForState('outcomeState', 'lost');
+  await page.keyboard.up('ArrowUp');
+  await page.getByRole('button', { name: /play again/i }).click();
+  await page.locator('[data-outcome-state="playing"]').waitFor({ state: 'attached' });
+  await waitForState('groundedPlatformName', 'Starting Island');
+  assert.equal(await runtime.getAttribute('data-collected-star-count'), '0');
+  console.log('Recovered from a fall with Play again');
 
-  await page.keyboard.down('ArrowRight');
-  await page.waitForTimeout(500);
-  await page.keyboard.down('Space');
-  await page.waitForTimeout(120);
-  await page.keyboard.up('Space');
-  await page.waitForTimeout(1450);
-  await page.keyboard.up('ArrowRight');
-  await page.waitForTimeout(250);
-
-  const landing = await runtime.evaluate((element) => ({
-    platform: element.getAttribute('data-grounded-platform-name'),
-    raised: element.getAttribute('data-on-raised-platform'),
-  }));
-  if (landing.platform !== 'Sky Step One' || landing.raised !== 'true') {
-    throw new Error(`Hero did not land on the first step: ${JSON.stringify(landing)}`);
+  const steps = ['One', 'Two', 'Three'];
+  for (const [index, name] of steps.entries()) {
+    await page.keyboard.down('ArrowRight');
+    try {
+      // The first jump begins at the centre of the island. Later jumps
+      // start where the player first touches the previous star.
+      await page.waitForTimeout(index === 0 ? 670 : 815);
+      await page.keyboard.down('Space');
+      await page.waitForTimeout(145);
+      await page.keyboard.up('Space');
+      await waitForState('groundedPlatformName', 'Sky Step ' + name);
+      await waitForState('collectedStarCount', String(index + 1));
+    } finally {
+      await page.keyboard.up('ArrowRight');
+    }
+    assert.equal(await runtime.getAttribute('data-on-raised-platform'), 'true');
+    assert.ok(!(await runtime.getAttribute('data-visible-star-names')).includes('Sky Star ' + name));
+    console.log('Landed on Sky Step ' + name + ' and collected its star');
   }
-  console.log('landed on first step');
-
-  await page.keyboard.down('ArrowRight');
-  await page.waitForTimeout(600);
-  await page.keyboard.up('ArrowRight');
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="game-runtime-state"]')?.getAttribute('data-collected-star-count') === '1',
-    { timeout: 10_000 },
-  );
-
-  const result = await runtime.evaluate((element) => ({
-    stars: element.getAttribute('data-collected-star-count'),
-    visibleStars: element.getAttribute('data-visible-star-names'),
-  }));
-  if ((result.visibleStars ?? '').includes('Sky Star One')) {
-    throw new Error(`Sky Star One stayed visible after collection: ${JSON.stringify(result)}`);
-  }
-
-  console.log(`Sky Steps preview passed: landed on ${landing.platform}; Stars ${result.stars}/3.`);
+  await waitForState('outcomeState', 'won');
+  await page.getByTestId('sky-steps-win-card').waitFor();
+  console.log('Sky Steps preview passed with all three stars');
 } finally {
   await browser.close();
 }

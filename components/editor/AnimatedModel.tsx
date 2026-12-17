@@ -1,5 +1,6 @@
 'use client';
 
+import { catalogModelUrl } from '../../lib/models/catalogUrls';
 import { forwardRef, useRef, useEffect, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import {
@@ -122,16 +123,19 @@ function GLTFAnimatedModel({
   onClick,
   reducedMotion,
 }: AnimatedModelProps) {
-  const { scene: sourceScene, animations } = useGLTF(url);
+  const { scene: sourceScene, animations } = useGLTF(catalogModelUrl(url));
   const [committedInstance, setCommittedInstance] = useState<{
     sourceScene: THREE.Group;
     owned: OwnedMaterialScene<THREE.Group>;
   } | null>(null);
 
   useEffect(() => mountOwnedMaterialScene(sourceScene, (owned) => {
+    // The Minion's authored materials are wrong in every loader; the repair
+    // is keyed by material name, which the GLB conversion preserved.
+    repairMinionMaterials(owned.scene, url);
     setCommittedInstance({ sourceScene, owned });
     onLoad?.();
-  }), [sourceScene, onLoad]);
+  }), [sourceScene, onLoad, url]);
   
   useEffect(() => {
     if (animations.length > 0) {
@@ -195,7 +199,7 @@ function GLTFAnimatedModelInstance({
     const rest = new Map<THREE.Object3D, { rot: THREE.Euler; posY: number; kind: PartKind }>();
     instance.traverse((child) => {
       if (child === instance) return;
-      const kind = classifyPart(child.name);
+      const kind = classifyPart(child.name, child.userData.lingplayJoint === true);
       if (kind === 'other') return;
       rest.set(child, { rot: child.rotation.clone(), posY: child.position.y, kind });
     });

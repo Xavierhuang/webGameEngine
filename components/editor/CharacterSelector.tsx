@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useGLTF } from '@react-three/drei';
+import { useMemo, useState } from 'react';
 import { User, Sparkles, Upload, Wand2, Boxes, Link as LinkIcon } from 'lucide-react';
 import ModelBuilder from './ModelBuilder';
 import ShapePreview from './ShapePreview';
 import { filterStarters } from '@/lib/editor/starterSearch';
-import { getModelExtension, isTrustedModelUrl } from '@/lib/models/modelPolicy';
+import { isTrustedModelUrl } from '@/lib/models/modelPolicy';
 import { SelectorModal, SelectorTile, SelectorSection } from './SelectorModal';
 import { PALETTE } from '../common/design';
 import { useTranslator } from '../common/LocaleProvider';
@@ -31,12 +30,7 @@ export default function CharacterSelector({
   projectId,
 }: CharacterSelectorProps) {
   const t = useTranslator();
-  // AI is the first tab and the default because "describe your character"
-  // is the marketing pitch — kids typing what they want and watching a 3D
-  // model appear is what makes lingplay feel magic. Buried behind two
-  // clicks it might as well not exist. Starters remain one click away for
-  // the child who already knows they want the pre-built Dinosaur.
-  const [tab, setTab] = useState<'starters' | 'shapes' | 'ai' | 'import'>('ai');
+  const [tab, setTab] = useState<'starters' | 'shapes' | 'ai' | 'import'>('starters');
   const [query, setQuery] = useState('');
   const [aiPrompt, setAiPrompt] = useState('');
   const [generatingAI, setGeneratingAI] = useState(false);
@@ -44,23 +38,15 @@ export default function CharacterSelector({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [modelUrl, setModelUrl] = useState('');
-  // Filtered on every keystroke; the list is small enough that debouncing
-  // would only add lag between typing and seeing the result.
-  const visibleStarters = filterStarters(PICKER_CHARACTERS, query);
-
-  // GameEditor warms the first screen before the picker opens. When a child
-  // chooses Starters, warm only the visible first row instead of downloading
-  // the whole expanding library in the background.
-  useEffect(() => {
-    if (!isOpen || tab !== 'starters') return;
-    for (const c of visibleStarters.slice(0, 12)) {
-      const url = c.model_url;
-      if (!url) continue;
-      const ext = getModelExtension(url);
-      if (ext !== 'glb' && ext !== 'gltf') continue;
-      useGLTF.preload(url);
-    }
-  }, [isOpen, tab, visibleStarters]);
+  const visibleStarters = useMemo(() => {
+    if (!isOpen || tab !== 'starters' || !query.trim()) return PICKER_CHARACTERS;
+    // Search both local names and the original aliases, preserving catalog order.
+    const entries = PICKER_CHARACTERS.map((item) => ({
+      ...item, item,
+      aliases: [...(item.aliases ?? []), t(`prefab.character.${item.id}.name`), t(`prefab.character.${item.id}.description`)],
+    }));
+    return filterStarters(entries, query).map(({ item }) => item);
+  }, [isOpen, tab, query, t]);
 
   const handleGenerateAI = async () => {
     if (!aiPrompt.trim()) return;
@@ -146,12 +132,8 @@ export default function CharacterSelector({
         icon={<User className="w-5 h-5" />}
         accent={PALETTE.motion}
         tabs={[
-          // AI first + default so the pitch ("describe what you want") is
-          // what a kid sees when they open the picker. Starters/shapes/
-          // import are one click away for anyone who already knows they
-          // want the pre-built Dinosaur.
-          { id: 'ai', label: t('editor.characterPicker.tab.ai') },
           { id: 'starters', label: t('editor.characterPicker.tab.starters') },
+          { id: 'ai', label: t('editor.characterPicker.tab.ai') },
           { id: 'shapes', label: t('editor.characterPicker.tab.shapes') },
           { id: 'import', label: t('editor.characterPicker.tab.import') },
         ]}

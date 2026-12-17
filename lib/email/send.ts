@@ -1,16 +1,4 @@
-/**
- * Outbound email.
- *
- * There was no mail transport anywhere in the repo, which is why the
- * pending-approval screen used to claim "We've emailed your parent" while
- * sending nothing, and why the parental-consent link had to be handed over by
- * the child. Consent you can't deliver isn't verifiable consent.
- *
- * Transport is chosen by environment so the app never hard-depends on one
- * vendor and never silently pretends to have sent something:
- *   - RESEND_API_KEY  → Resend HTTPS API (no SMTP egress needed on the droplet)
- *   - otherwise       → 'unconfigured', and every caller is told so explicitly
- */
+export { isEmailConfigured, sendEmail } from './cloud';
 
 export type SendResult =
   | { ok: true; id: string | null }
@@ -22,52 +10,6 @@ export interface EmailMessage {
   /** Plain-text body. Required — some mail clients and most filters prefer it. */
   text: string;
   html?: string;
-}
-
-export function isEmailConfigured(): boolean {
-  return Boolean(process.env.RESEND_API_KEY);
-}
-
-function fromAddress(): string {
-  return process.env.EMAIL_FROM || 'lingplay <noreply@lingcode.dev>';
-}
-
-export async function sendEmail(message: EmailMessage): Promise<SendResult> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    // Deliberately not a silent no-op: callers surface a manual fallback.
-    console.warn('[email] RESEND_API_KEY not set — no email sent to', message.to);
-    return { ok: false, reason: 'unconfigured' };
-  }
-
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromAddress(),
-        to: [message.to],
-        subject: message.subject,
-        text: message.text,
-        ...(message.html ? { html: message.html } : {}),
-      }),
-    });
-
-    if (!response.ok) {
-      const detail = await response.text().catch(() => '');
-      console.error('[email] send failed', response.status, detail.slice(0, 300));
-      return { ok: false, reason: 'failed', detail: `HTTP ${response.status}` };
-    }
-
-    const data = await response.json().catch(() => ({}));
-    return { ok: true, id: data?.id ?? null };
-  } catch (error: any) {
-    console.error('[email] send threw:', error?.message);
-    return { ok: false, reason: 'failed', detail: error?.message };
-  }
 }
 
 /** The parental-consent request. Written to be read by a busy adult. */

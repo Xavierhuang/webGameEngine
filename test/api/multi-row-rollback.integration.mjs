@@ -46,6 +46,7 @@ test.before(async () => {
   try {
     pool = mysql.createPool({
       host: DB_HOST,
+      port: Number(process.env.MYSQL_PORT || 3306),
       user: DB_USER,
       password: DB_PASSWORD,
       database: DB_NAME,

@@ -62,7 +62,7 @@
     "test:capability-flags": "tsc lib/safety/featureFlags.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node --test test/api/capability-flags.test.js",
     "test:preview-support": "tsc lib/editor/previewSupport.ts lib/blockly/definitions.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/editor/preview-support.test.js",
     "test:camera-control": "tsc lib/camera/cameraControl.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/camera/camera-control.test.js",
-    "test:examples": "tsc lib/examples/catalog.ts lib/blockly/definitions.ts lib/runtime/interpreter.ts lib/prefabs/characters.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/examples/catalog.test.js",
+    "test:examples": "tsc lib/examples/catalog.ts lib/player/objectPlacement.ts lib/blockly/definitions.ts lib/runtime/interpreter.ts lib/prefabs/characters.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/examples/catalog.test.js && node test/examples/playability.test.js",
     "test:particles": "tsc lib/effects/particles.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/effects/particles.test.js",
     "test:video-motion": "tsc lib/video/motion.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/video/motion.test.js",
     "test:palette-coverage": "tsc lib/blockly/definitions.ts lib/runtime/interpreter.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/runtime/palette-coverage.test.js",
@@ -92,8 +92,8 @@
     "test:dragon-materials": "tsc components/editor/modelMaterialOwnership.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node --test test/editor/model-material-ownership.test.js",
     "test:dragon-model-contract": "tsc lib/models/modelRenderContract.ts lib/prefabs/characters.ts lib/prefabs/characterPayload.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node --test test/editor/model-render-contract.test.js",
     "test:dragon-rendering": "tsc components/editor/previewCanvasBudget.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node --test test/editor/dragon-model-rendering.test.js test/editor/preview-canvas-budget.test.js",
-    "generate:dragon": "bash tools/metal-dragon/generate.sh",
-    "generate:starters": "bash tools/metal-starters/generate.sh --all --output-dir public/models/starters --metadata lib/prefabs/generatedStarterModels.ts && node tools/models/compress.mjs",
+    "generate:dragon": "node tools/models/generate.mjs --dragon",
+    "generate:starters": "node tools/models/generate.mjs --starters",
     "test:dragon-asset": "node --test test/assets/red-metal-dragon.test.js",
     "test:dragon-page": "node --test test/showcase/red-metal-dragon-page.test.js",
     "test:dragon-generator": "node --test test/tools/metal-dragon-generate.test.js",
@@ -124,10 +124,14 @@
     "test:paint": "tsc lib/paint/tools.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/paint/tools.test.js",
     "a11y": "node scripts/a11y.js",
     "test:languages": "tsc lib/i18n/languages.ts lib/i18n/messages.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/i18n/languages.test.js",
-    "test:monitoring": "tsc lib/monitoring/errorFormat.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/monitoring/errors.test.js"
+    "test:monitoring": "tsc lib/monitoring/errorFormat.ts --outDir test/.build --rootDir . --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node test/monitoring/errors.test.js",
+    "generate:models": "node tools/models/generate.mjs",
+    "generate:previews": "node tools/models/previews.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.24.3",
+    "@fontsource-variable/fredoka": "^5.3.1",
+    "@fontsource-variable/nunito": "^5.3.1",
     "@react-three/drei": "^10.0.0",
     "@react-three/fiber": "^9.0.0",
     "bcryptjs": "^2.4.3",
@@ -157,9 +161,12 @@
     "playwright": "^1.62.1",
     "postcss": "^8.4.33",
     "tailwindcss": "^3.4.1",
-    "typescript": "^5.3.3"
+    "typescript": "^5.3.3",
+    "@gltf-transform/core": "^4.5.0",
+    "@gltf-transform/extensions": "^4.5.0",
+    "meshoptimizer": "~0.18.1"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.0.0"
   }
 }

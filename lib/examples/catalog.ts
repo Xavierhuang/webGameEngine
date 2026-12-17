@@ -29,6 +29,8 @@ export interface ExampleObject {
   type: 'character' | 'collectible' | 'obstacle' | 'platform';
   /** Starter id from CHARACTER_TEMPLATES, or a primitive shape. */
   starter?: string;
+  prop?: 'coin' | 'ring' | 'sparkle-ball' | 'gem';
+  size?: number;
   shape?: string;
   color?: string;
   position: [number, number, number];
@@ -46,6 +48,78 @@ export interface ExampleGame {
   teaches: string[];
   difficulty: 'easy' | 'medium' | 'harder';
   objects: ExampleObject[];
+}
+
+/** Example layouts use world units. Free-form projects and their remixes
+ * persist X and Y in the original 100-pixels-per-unit canvas coordinates.
+ * Zero is a legacy sentinel, so keep the origin and an edge distinct.
+ */
+export function examplePosition(object: ExampleObject): [number, number, number] {
+  const [x, y, z] = object.position;
+  const height = object.type === 'character' ? -2 : y;
+  return [Math.round((x + 5) * 100) || 1, Math.round((3 - height) * 100) || 1, z];
+}
+
+export function exampleBlockData({ inputs, children }: ExampleBlock) {
+  return { ...(inputs && { inputs }), ...(children && { children }) };
+}
+
+function movementControls(distance: number, horizontalOnly = false): ExampleBlock[] {
+  const directions = horizontalOnly ? ['Left', 'Right'] : ['Left', 'Right', 'Up', 'Down'];
+  return directions.flatMap(direction => [
+    { block_type: 'on_key_press', inputs: { key: 'Arrow' + direction } },
+    { block_type: 'move', inputs: { direction: direction.toLowerCase(), distance } },
+  ]);
+}
+
+export function examplePlayerControlled(object: ExampleObject): boolean {
+  return object.type === 'character' && object.blocks.some(b => b.block_type === 'on_key_press');
+}
+
+// Place each clone on a different part of a loop around the start. This
+// keeps the first pickup reachable and prevents random overlaps.
+function pickupLoop(count: number, target: string, counter: string): ExampleBlock[] {
+  const angle = { op: 'var', value: 'angle' };
+  return [
+    { block_type: 'on_start' },
+    { block_type: 'hide' },
+    { block_type: 'set_variable', inputs: { name: 'angle', value: -360 / count, scope: 'global' } },
+    { block_type: 'repeat', inputs: { times: count }, children: [{ block_type: 'create_clone_of' }] },
+    { block_type: 'when_clone_start' },
+    { block_type: 'change_variable', inputs: { name: 'angle', value: 360 / count, scope: 'global' } },
+    { block_type: 'goto_xyz', inputs: {
+      x: { op: 'mul', args: [4, { op: 'cos', args: [angle] }] },
+      y: -1.4,
+      z: { op: 'mul', args: [3, { op: 'sin', args: [angle] }] },
+    } },
+    { block_type: 'show' },
+    { block_type: 'forever', children: [{ block_type: 'rotate', inputs: { x: 0, y: 2, z: 0 } }] },
+    { block_type: 'when_touches', inputs: { target } },
+    { block_type: 'burst_particles', inputs: { effect: 'sparkle' } },
+    { block_type: 'play_sound', inputs: { sound: 'coin' } },
+    { block_type: 'change_variable', inputs: { name: counter, value: 1, scope: 'global' } },
+    { block_type: 'delete_clone' },
+  ];
+}
+
+function timedChallenge(counter: string, goal: number, message: string): ExampleBlock[] {
+  return [
+    { block_type: 'reset_timer' },
+    { block_type: 'set_variable', inputs: { name: counter, value: 0, scope: 'global' } },
+    { block_type: 'show_variable', inputs: { name: counter, scope: 'global' } },
+    { block_type: 'set_variable', inputs: { name: 'seconds', value: 45, scope: 'global' } },
+    { block_type: 'show_variable', inputs: { name: 'seconds', scope: 'global' } },
+    { block_type: 'repeat', inputs: { times: 45 }, children: [
+      { block_type: 'wait', inputs: { seconds: 1 } },
+      { block_type: 'change_variable', inputs: { name: 'seconds', value: -1, scope: 'global' } },
+    ] },
+    { block_type: 'game_over', inputs: { message: 'Time is up. Try another lap!' } },
+    { block_type: 'on_start' },
+    { block_type: 'forever', children: [
+      { block_type: 'if_then', inputs: { condition: { op: 'gte', args: [{ op: 'var', value: counter }, goal] } },
+        children: [{ block_type: 'you_win', inputs: { message } }] },
+    ] },
+  ];
 }
 
 export const EXAMPLE_GAMES: ExampleGame[] = [
@@ -66,58 +140,19 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
         blocks: [
           { block_type: 'on_start' },
           { block_type: 'camera_follow', inputs: { target: 'Hero' } },
-          { block_type: 'set_variable', inputs: { name: 'score', value: 0, scope: 'global' } },
-          { block_type: 'show_variable', inputs: { name: 'score', scope: 'global' } },
+          { block_type: 'show_message', inputs: { text: 'Collect all 6 coins in 45 seconds!', seconds: 3 } },
+          ...timedChallenge('score', 6, 'All six coins collected!'),
 
-          { block_type: 'on_key_press', inputs: { key: 'ArrowUp' } },
-          { block_type: 'move', inputs: { direction: 'up', distance: 120 } },
-
-          { block_type: 'on_key_press', inputs: { key: 'ArrowDown' } },
-          { block_type: 'move', inputs: { direction: 'down', distance: 120 } },
-
-          { block_type: 'on_key_press', inputs: { key: 'ArrowLeft' } },
-          { block_type: 'move', inputs: { direction: 'left', distance: 120 } },
-
-          { block_type: 'on_key_press', inputs: { key: 'ArrowRight' } },
-          { block_type: 'move', inputs: { direction: 'right', distance: 120 } },
+          ...movementControls(430),
         ],
       },
       {
         name: 'Coin',
         type: 'collectible',
-        starter: 'star',
-        position: [3, 0, 2],
-        blocks: [
-          { block_type: 'on_start' },
-          {
-            block_type: 'repeat',
-            inputs: { times: 6 },
-            children: [{ block_type: 'create_clone_of' }],
-          },
-          { block_type: 'hide' },
-
-          { block_type: 'when_clone_start' },
-          {
-            block_type: 'goto_xyz',
-            inputs: {
-              x: { op: 'random', args: [-6, 6] },
-              y: 0,
-              z: { op: 'random', args: [-6, 6] },
-            },
-          },
-          { block_type: 'show' },
-          {
-            block_type: 'forever',
-            children: [{ block_type: 'rotate', inputs: { x: 0, y: 3, z: 0 } }],
-          },
-
-          { block_type: 'when_touches', inputs: { target: 'Hero' } },
-          { block_type: 'burst_particles', inputs: { effect: 'sparkle' } },
-          { block_type: 'play_sound', inputs: { sound: 'coin' } },
-          { block_type: 'change_variable', inputs: { name: 'score', value: 1, scope: 'global' } },
-          { block_type: 'show_message', inputs: { text: 'Nice!', seconds: 1 } },
-          { block_type: 'delete_clone' },
-        ],
+        prop: 'coin',
+        size: 105,
+        position: [4, -1.4, 0],
+        blocks: pickupLoop(6, 'Hero', 'score'),
       },
     ],
   },
@@ -149,11 +184,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
             ],
           },
 
-          { block_type: 'on_key_press', inputs: { key: 'ArrowLeft' } },
-          { block_type: 'move', inputs: { direction: 'left', distance: 180 } },
-
-          { block_type: 'on_key_press', inputs: { key: 'ArrowRight' } },
-          { block_type: 'move', inputs: { direction: 'right', distance: 180 } },
+          ...movementControls(540, true),
         ],
       },
       {
@@ -214,16 +245,21 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
         blocks: [
           { block_type: 'on_start' },
           { block_type: 'pen_clear' },
-          { block_type: 'set_variable', inputs: { name: 'hue', value: 0, scope: 'global' } },
+          { block_type: 'set_variable', inputs: { name: 'angle', value: 0, scope: 'global' } },
           { block_type: 'start_particles', inputs: { effect: 'magic' } },
+          { block_type: 'pen_set_color', inputs: { hex: '#8629ff' } },
+          { block_type: 'pen_set_size', inputs: { size: 6 } },
           { block_type: 'pen_down' },
           {
             block_type: 'repeat',
-            inputs: { times: 120 },
+            inputs: { times: 180 },
             children: [
-              { block_type: 'change_variable', inputs: { name: 'hue', value: 3, scope: 'global' } },
-              { block_type: 'move', inputs: { direction: 'up', distance: 60 } },
-              { block_type: 'rotate', inputs: { x: 0, y: 13, z: 0 } },
+              { block_type: 'change_variable', inputs: { name: 'angle', value: 6, scope: 'global' } },
+              { block_type: 'goto_xyz', inputs: {
+                x: { op: 'mul', args: [{ op: 'div', args: [{ op: 'var', value: 'angle' }, 300] }, { op: 'cos', args: [{ op: 'var', value: 'angle' }] }] },
+                y: -2,
+                z: { op: 'mul', args: [{ op: 'div', args: [{ op: 'var', value: 'angle' }, 300] }, { op: 'sin', args: [{ op: 'var', value: 'angle' }] }] },
+              } },
             ],
           },
           { block_type: 'pen_up' },
@@ -237,8 +273,8 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
     id: 'talking-robot',
     title: 'Talking Robot',
     description:
-      'A robot that asks your name, answers your questions with AI, and says it out loud in another language.',
-    tagline: 'Ask the robot anything — it answers out loud.',
+      'Give the robot a nickname and ask a question. With AI enabled it can answer and translate into Spanish.',
+    tagline: 'Meet a robot that can speak two languages.',
     teaches: ['ask and wait', 'AI', 'text to speech', 'translate'],
     difficulty: 'harder',
     objects: [
@@ -250,21 +286,39 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
         blocks: [
           { block_type: 'on_start' },
           { block_type: 'start_particles', inputs: { effect: 'bubbles' } },
-          { block_type: 'ask_and_wait', inputs: { prompt: "What's your name?" } },
+          { block_type: 'ask_and_wait', inputs: { prompt: "What nickname should I call you?" } },
           { block_type: 'set_variable', inputs: { name: 'name', value: { op: 'answer' }, scope: 'global' } },
           {
             block_type: 'say',
             inputs: { text: { op: 'join', args: ['Hello, ', { op: 'var', value: 'name' }] }, seconds: 2 },
           },
-          { block_type: 'ask_and_wait', inputs: { prompt: 'Ask me anything!' } },
+          { block_type: 'wait', inputs: { seconds: 1 } },
+          { block_type: 'ask_and_wait', inputs: { prompt: 'Ask me a question!' } },
           { block_type: 'ask_ai', inputs: { prompt: { op: 'answer' }, into_var: 'reply' } },
+          {
+            block_type: 'if_then',
+            inputs: { condition: { op: 'eq', args: [{ op: 'var', value: 'reply' }, ''] } },
+            children: [
+              { block_type: 'say', inputs: { text: 'I can’t answer that right now. Here’s a Spanish greeting!', seconds: 3 } },
+              { block_type: 'wait', inputs: { seconds: 3 } },
+              { block_type: 'say', inputs: { text: '¡Hola! That means hello!', seconds: 5 } },
+              { block_type: 'speak', inputs: { text: '¡Hola!' } },
+              { block_type: 'burst_particles', inputs: { effect: 'confetti' } },
+              { block_type: 'stop', inputs: { option: 'this_script' } },
+            ],
+          },
           { block_type: 'say', inputs: { text: { op: 'var', value: 'reply' }, seconds: 4 } },
           { block_type: 'speak', inputs: { text: { op: 'var', value: 'reply' } } },
           {
             block_type: 'translate_to',
             inputs: { text: { op: 'var', value: 'reply' }, language: 'Spanish', into_var: 'spanish' },
           },
-          { block_type: 'say', inputs: { text: { op: 'var', value: 'spanish' }, seconds: 4 } },
+          { block_type: 'wait', inputs: { seconds: 2 } },
+          {
+            block_type: 'if_then',
+            inputs: { condition: { op: 'neq', args: [{ op: 'var', value: 'spanish' }, ''] } },
+            children: [{ block_type: 'say', inputs: { text: { op: 'var', value: 'spanish' }, seconds: 4 } }],
+          },
           { block_type: 'burst_particles', inputs: { effect: 'confetti' } },
         ],
       },
@@ -295,55 +349,19 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
         blocks: [
           { block_type: 'on_start' },
           { block_type: 'camera_follow', inputs: { target: 'Racer' } },
-          { block_type: 'reset_timer' },
-          { block_type: 'set_variable', inputs: { name: 'rings', value: 0, scope: 'global' } },
-          { block_type: 'show_variable', inputs: { name: 'rings', scope: 'global' } },
-          { block_type: 'show_message', inputs: { text: 'Drive through all 5 rings!', seconds: 3 } },
-          {
-            block_type: 'forever',
-            children: [
-              {
-                block_type: 'if_then',
-                inputs: { condition: { op: 'gte', args: [{ op: 'var', value: 'rings' }, 5] } },
-                children: [{ block_type: 'you_win', inputs: { message: 'Track complete!' } }],
-              },
-            ],
-          },
+          { block_type: 'show_message', inputs: { text: 'Drive through all 5 rings in 45 seconds!', seconds: 3 } },
+          ...timedChallenge('rings', 5, 'Track complete!'),
 
-          { block_type: 'on_key_press', inputs: { key: 'ArrowUp' } },
-          { block_type: 'move', inputs: { direction: 'up', distance: 220 } },
-          { block_type: 'on_key_press', inputs: { key: 'ArrowDown' } },
-          { block_type: 'move', inputs: { direction: 'down', distance: 220 } },
-          { block_type: 'on_key_press', inputs: { key: 'ArrowLeft' } },
-          { block_type: 'move', inputs: { direction: 'left', distance: 220 } },
-          { block_type: 'on_key_press', inputs: { key: 'ArrowRight' } },
-          { block_type: 'move', inputs: { direction: 'right', distance: 220 } },
+          ...movementControls(530),
         ],
       },
       {
         name: 'Ring',
         type: 'collectible',
-        starter: 'star',
-        position: [4, 0, 4],
-        blocks: [
-          { block_type: 'on_start' },
-          { block_type: 'repeat', inputs: { times: 5 }, children: [{ block_type: 'create_clone_of' }] },
-          { block_type: 'hide' },
-
-          { block_type: 'when_clone_start' },
-          {
-            block_type: 'goto_xyz',
-            inputs: { x: { op: 'random', args: [-8, 8] }, y: 0, z: { op: 'random', args: [-8, 8] } },
-          },
-          { block_type: 'show' },
-          { block_type: 'forever', children: [{ block_type: 'rotate', inputs: { x: 0, y: 4, z: 0 } }] },
-
-          { block_type: 'when_touches', inputs: { target: 'Racer' } },
-          { block_type: 'burst_particles', inputs: { effect: 'sparkle' } },
-          { block_type: 'play_sound', inputs: { sound: 'coin' } },
-          { block_type: 'change_variable', inputs: { name: 'rings', value: 1, scope: 'global' } },
-          { block_type: 'delete_clone' },
-        ],
+        prop: 'ring',
+        size: 155,
+        position: [4, -1.4, 0],
+        blocks: pickupLoop(5, 'Racer', 'rings'),
       },
     ],
   },
@@ -361,7 +379,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
         name: 'Explorer',
         type: 'character',
         starter: 'explorer',
-        position: [-7, 0, -7],
+        position: [-4, 0, -3],
         blocks: [
           { block_type: 'on_start' },
           { block_type: 'camera_follow', inputs: { target: 'Explorer' } },
@@ -369,26 +387,20 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
           { block_type: 'show_variable', inputs: { name: 'keys', scope: 'global' } },
           { block_type: 'show_message', inputs: { text: 'Find the key, then the chest.', seconds: 3 } },
 
-          { block_type: 'on_key_press', inputs: { key: 'ArrowUp' } },
-          { block_type: 'move', inputs: { direction: 'up', distance: 130 } },
-          { block_type: 'on_key_press', inputs: { key: 'ArrowDown' } },
-          { block_type: 'move', inputs: { direction: 'down', distance: 130 } },
-          { block_type: 'on_key_press', inputs: { key: 'ArrowLeft' } },
-          { block_type: 'move', inputs: { direction: 'left', distance: 130 } },
-          { block_type: 'on_key_press', inputs: { key: 'ArrowRight' } },
-          { block_type: 'move', inputs: { direction: 'right', distance: 130 } },
+          ...movementControls(450),
 
           { block_type: 'when_touches', inputs: { target: 'Wall' } },
           { block_type: 'camera_shake', inputs: { strength: 1, seconds: 0.3 } },
           { block_type: 'play_sound', inputs: { sound: 'hit' } },
-          { block_type: 'show_message', inputs: { text: 'Ouch! Not through walls.', seconds: 1 } },
+          { block_type: 'goto_xyz', inputs: { x: -4, y: -2, z: -3 } },
+          { block_type: 'show_message', inputs: { text: 'Hit a wall! Back to the start.', seconds: 1 } },
         ],
       },
       {
         name: 'Wall',
         type: 'obstacle',
         starter: 'rock',
-        position: [0, 0, 0],
+        position: [0, -1.5, 0],
         blocks: [
           { block_type: 'on_start' },
           { block_type: 'hide' },
@@ -397,7 +409,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
           { block_type: 'when_clone_start' },
           {
             block_type: 'goto_xyz',
-            inputs: { x: { op: 'random', args: [-8, 8] }, y: 0, z: { op: 'random', args: [-8, 8] } },
+            inputs: { x: { op: 'random', args: [-3, 2] }, y: -1.5, z: { op: 'random', args: [-1, 2] } },
           },
           { block_type: 'show' },
         ],
@@ -406,7 +418,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
         name: 'Key',
         type: 'collectible',
         starter: 'star',
-        position: [7, 0, -6],
+        position: [4, -1.25, -3],
         blocks: [
           { block_type: 'on_start' },
           { block_type: 'show' },
@@ -424,7 +436,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
         name: 'Chest',
         type: 'collectible',
         starter: 'chest',
-        position: [7, 0, 7],
+        position: [4, -1.35, 3],
         blocks: [
           { block_type: 'on_start' },
           { block_type: 'show' },
@@ -448,6 +460,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
             children: [
               { block_type: 'play_sound', inputs: { sound: 'error' } },
               { block_type: 'say', inputs: { text: 'It is locked. Find the key!', seconds: 2 } },
+              { block_type: 'wait', inputs: { seconds: 1 } },
             ],
           },
         ],
@@ -479,7 +492,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
           { block_type: 'add_to_list', inputs: { item: '4', name: 'answers', scope: 'global' } },
           { block_type: 'add_to_list', inputs: { item: 'blue', name: 'answers', scope: 'global' } },
           { block_type: 'add_to_list', inputs: { item: '7', name: 'answers', scope: 'global' } },
-          { block_type: 'show_list', inputs: { name: 'answers', scope: 'global' } },
+          // Keep the answer key hidden during play.
           { block_type: 'say', inputs: { text: 'Three questions. Ready?', seconds: 2 } },
 
           { block_type: 'ask_and_wait', inputs: { prompt: 'What is 2 + 2?' } },
@@ -637,7 +650,8 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
       {
         name: 'Ball',
         type: 'collectible',
-        starter: 'star',
+        prop: 'sparkle-ball',
+        size: 135,
         position: [0, 6, 0],
         blocks: [
           { block_type: 'on_start' },
@@ -744,7 +758,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
     description:
       'Aliens drift in, you shoot them down. Every bolt and every alien is a clone.',
     tagline: 'Space to fire. Arrows to dodge.',
-    teaches: ['clones at scale', 'broadcasts', 'collisions', 'explosions', 'game over'],
+    teaches: ['clones at scale', 'keyboard input', 'collisions', 'explosions', 'game over'],
     difficulty: 'harder',
     objects: [
       {
@@ -769,15 +783,11 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
             ],
           },
 
-          { block_type: 'on_key_press', inputs: { key: 'ArrowLeft' } },
-          { block_type: 'move', inputs: { direction: 'left', distance: 200 } },
-          { block_type: 'on_key_press', inputs: { key: 'ArrowRight' } },
-          { block_type: 'move', inputs: { direction: 'right', distance: 200 } },
+          ...movementControls(530, true),
 
-          // The firing key only broadcasts. The Bolt owns what a shot *is*,
-          // which is what lets one key press make an unlimited number of them.
           { block_type: 'on_key_press', inputs: { key: 'SPACE' } },
-          { block_type: 'broadcast', inputs: { message: 'fire' } },
+          { block_type: 'create_clone_of', inputs: { target: 'Bolt' } },
+          { block_type: 'wait', inputs: { seconds: 0.2 } },
 
           { block_type: 'when_touches', inputs: { target: 'Alien' } },
           { block_type: 'burst_particles', inputs: { effect: 'explosion' } },
@@ -796,11 +806,10 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
           { block_type: 'hide' },
           { block_type: 'set_size', inputs: { pct: 40 } },
 
-          { block_type: 'when_receive', inputs: { message: 'fire' } },
-          { block_type: 'create_clone_of' },
-
           { block_type: 'when_clone_start' },
           { block_type: 'goto_object', inputs: { target: 'Ship' } },
+          { block_type: 'change_xyz', inputs: { dx: 0, dy: 0.6, dz: 0 } },
+          { block_type: 'set_size', inputs: { pct: 30 } },
           { block_type: 'show' },
           { block_type: 'play_sound', inputs: { sound: 'laser' } },
           {
@@ -815,7 +824,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
         name: 'Alien',
         type: 'obstacle',
         starter: 'alien',
-        position: [0, 0, -8],
+        position: [0, -1.35, -8],
         blocks: [
           { block_type: 'on_start' },
           { block_type: 'hide' },
@@ -830,12 +839,12 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
           { block_type: 'when_clone_start' },
           {
             block_type: 'goto_xyz',
-            inputs: { x: { op: 'random', args: [-7, 7] }, y: 0, z: -9 },
+            inputs: { x: { op: 'random', args: [-4, 4] }, y: -1.35, z: -8 },
           },
           { block_type: 'show' },
           {
             block_type: 'repeat',
-            inputs: { times: 120 },
+            inputs: { times: 132 },
             children: [{ block_type: 'change_xyz', inputs: { dx: 0, dy: 0, dz: 0.12 } }],
           },
           { block_type: 'delete_clone' },
@@ -868,12 +877,15 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
           { block_type: 'on_start' },
           { block_type: 'start_particles', inputs: { effect: 'magic' } },
           { block_type: 'say', inputs: { text: 'A dragon guards the mountain pass...', seconds: 3 } },
+          { block_type: 'wait', inputs: { seconds: 2 } },
           { block_type: 'say', inputs: { text: 'Only a riddle will move it. Go on.', seconds: 3 } },
           // The story advances by message, not by one long script — which is
           // how two characters take turns without either one waiting on the
           // other's timing.
           { block_type: 'broadcast', inputs: { message: 'approach' } },
 
+          { block_type: 'when_receive', inputs: { message: 'try-again' } },
+          { block_type: 'broadcast', inputs: { message: 'approach' } },
           { block_type: 'when_receive', inputs: { message: 'riddle-solved' } },
           { block_type: 'say', inputs: { text: 'The pass is open. Well done!', seconds: 3 } },
           { block_type: 'burst_particles', inputs: { effect: 'confetti' } },
@@ -911,7 +923,8 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
             children: [
               { block_type: 'say', inputs: { text: 'Wrong. Think about music.', seconds: 3 } },
               { block_type: 'play_sound', inputs: { sound: 'error' } },
-              { block_type: 'broadcast', inputs: { message: 'approach' } },
+              { block_type: 'wait', inputs: { seconds: 1 } },
+              { block_type: 'broadcast', inputs: { message: 'try-again' } },
             ],
           },
         ],

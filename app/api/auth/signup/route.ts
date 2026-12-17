@@ -1,6 +1,8 @@
+import { accountLink } from '@/lib/email/links';
+import { accountEmail, enrollmentProfile } from '@/lib/auth/enrollment';
 import { NextRequest, NextResponse } from 'next/server';
 import { rateLimit, clientKey, retryMessage } from '@/lib/safety/rateLimit';
-import { query, queryOne } from '@/lib/mysql/client';
+import { queryOne } from '@/lib/mysql/client';
 import { withTransaction } from '@/lib/mysql/transaction';
 import { hashPassword } from '@/lib/auth/password';
 import { generateToken } from '@/lib/auth/jwt';
@@ -44,7 +46,8 @@ async function handlePost(request: NextRequest) {
   }
 
   try {
-    const { email, password, username, dateOfBirth, parentEmail } = await request.json();
+    const { email: rawEmail, password, username, dateOfBirth, parentEmail } = await request.json();
+    const email = accountEmail(rawEmail);
 
     if (!email || !password) {
       return NextResponse.json(
@@ -81,7 +84,7 @@ async function handlePost(request: NextRequest) {
     const birthMonth = birthMonthFromDateOfBirth(dateOfBirth);
 
     if (policy.requiresParentalConsent) {
-      if (typeof parentEmail !== 'string' || !parentEmail.includes('@')) {
+      if (!accountEmail(parentEmail) || accountEmail(parentEmail) === email) {
         return NextResponse.json(
           { error: "Because you're under 13, we need a parent or guardian's email address." },
           { status: 400 },
@@ -102,8 +105,7 @@ async function handlePost(request: NextRequest) {
 
     const passwordHash = await hashPassword(password);
     const userId = randomUUID();
-    const profileId = randomUUID();
-    const profileName = username || `user_${userId.substring(0, 8)}`;
+    const profileName = (typeof username === 'string' && username.trim().slice(0, 100)) || `user_${userId.substring(0, 8)}`;
     const parentEmailNormalized =
       policy.requiresParentalConsent && typeof parentEmail === 'string'
         ? parentEmail.trim().toLowerCase()
@@ -111,55 +113,31 @@ async function handlePost(request: NextRequest) {
 
     // User + profile in one transaction so a partial insert cannot leave a
     // users row with no profile — same rule as Task 4's atomic write.
-    await withTransaction(async (connection) => {
+    const profileId = await withTransaction(async (connection) => {
       await connection.execute(
         'INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)',
         [userId, email, passwordHash],
       );
+      const profileId = await enrollmentProfile(connection, userId);
       await connection.execute(
-        `INSERT INTO profiles
-           (id, user_id, username, display_name, role, age, birth_month,
-            parental_approval, content_filter_level, can_share, can_publish, parent_email)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           username = VALUES(username),
-           display_name = VALUES(display_name),
-           role = VALUES(role),
-           age = VALUES(age),
-           birth_month = VALUES(birth_month),
-           parental_approval = VALUES(parental_approval),
-           content_filter_level = VALUES(content_filter_level),
-           can_share = VALUES(can_share),
-           can_publish = VALUES(can_publish),
-           parent_email = VALUES(parent_email)`,
-        [
-          profileId,
-          userId,
-          profileName,
-          profileName,
-          'child',
-          age,
-          birthMonth,
-          false,
-          policy.contentFilterLevel,
-          false,
-          false,
-          parentEmailNormalized,
-        ],
+        `UPDATE profiles SET username = ?, display_name = ?, role = 'child', age = ?, birth_month = ?,
+                parental_approval = 0, content_filter_level = ?, can_share = 0, can_publish = 0, parent_email = ?
+          WHERE id = ? AND user_id = ?`,
+        [profileName, profileName, age, birthMonth, policy.contentFilterLevel, parentEmailNormalized, profileId, userId],
       );
+      return profileId;
     });
 
     let consentState: 'not_required' | 'pending' = 'not_required';
     let parentEmailSent = false;
     if (policy.requiresParentalConsent && parentEmailNormalized) {
       const consent = await createConsentRequest(profileId, parentEmailNormalized);
-      const origin = request.nextUrl.origin;
-      const url = `${origin}/parent/consent?token=${consent.token}`;
+      const url = accountLink('/parent/consent', consent.token, request.nextUrl.origin);
 
       const sent = await sendEmail({
         to: parentEmailNormalized,
         ...parentalConsentEmail({
-          childName: username || 'Your child',
+          childName: profileName,
           consentUrl: url,
         }),
       });
@@ -191,7 +169,10 @@ async function handlePost(request: NextRequest) {
 
     return response;
   } catch (error: any) {
-    console.error('Signup error:', error);
+    if (error?.code === 'ER_DUP_ENTRY') {
+      return NextResponse.json({ error: 'That email or username is already in use.' }, { status: 409 });
+    }
+    console.error('Enrollment failed', error?.code ?? 'unknown');
     return NextResponse.json({ error: 'Failed to create account' }, { status: 500 });
   }
 }

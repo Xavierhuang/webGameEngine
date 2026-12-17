@@ -147,7 +147,7 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
     title: 'Sky Steps',
     description: 'Climb friendly sky steps, collect bright stars, and reach the portal.',
     genre: 'Platformer',
-    cardArt: '/backdrops/blue-sky.svg',
+    cardArt: '/backdrops/worlds/platformer.webp',
     budgets: { ...CONSERVATIVE_BUDGETS },
     scenes: [{
       id: 'sky-steps',
@@ -229,8 +229,9 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Moving Cloud',
           type: 'obstacle',
           position: [28, 2, 1],
-          shape: 'sphere',
           color: '#ffffff',
+          modelUrl: '/models/props/cloud.glb',
+          shape: 'model',
           blocks: [{
             id: 'sky-cloud-loop',
             block_type: 'forever',
@@ -242,8 +243,9 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Sky Portal',
           type: 'sprite',
           position: [36, 1.25, 0],
-          shape: 'torus',
           color: '#fbbf24',
+          modelUrl: '/models/props/ring.glb',
+          shape: 'model',
           blocks: [
             { id: 'sky-portal-touch', block_type: 'when_touches', inputs: { target: 'Hero' } },
             { id: 'sky-portal-fanfare', block_type: 'play_sound', inputs: { sound: 'fanfare' } },
@@ -265,7 +267,7 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
     title: 'Rainbow Obby',
     description: 'Dash along a colorful obstacle path and touch the finish star.',
     genre: 'Obstacle course',
-    cardArt: '/backdrops/rainbow.svg',
+    cardArt: '/backdrops/worlds/obby.webp',
     budgets: { ...CONSERVATIVE_BUDGETS },
     scenes: [{
       id: 'obby-rainbow-run',
@@ -298,8 +300,9 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Spinning Bumper One',
           type: 'obstacle',
           position: [7, -0.75, 0],
-          shape: 'sphere',
           color: '#fbbf24',
+          modelUrl: '/models/props/capsule-bumper.glb',
+          shape: 'model',
           blocks: [
             { id: 'obby-bumper-spin', block_type: 'forever', children: [{ id: 'obby-bumper-turn', block_type: 'rotate', inputs: { x: 0, y: 5, z: 0 } }] },
             { id: 'obby-bumper-touch', block_type: 'when_touches', inputs: { target: 'Runner' } },
@@ -312,8 +315,9 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Spinning Bumper Two',
           type: 'obstacle',
           position: [24, -0.75, 1],
-          shape: 'sphere',
           color: '#a855f7',
+          modelUrl: '/models/props/capsule-bumper.glb',
+          shape: 'model',
           blocks: [
             { id: 'obby-bumper-two-spin', block_type: 'forever', children: [{ id: 'obby-bumper-two-turn', block_type: 'rotate', inputs: { x: 0, y: -5, z: 0 } }] },
             { id: 'obby-bumper-two-touch', block_type: 'when_touches', inputs: { target: 'Runner' } },
@@ -326,7 +330,7 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Rainbow Gem One',
           type: 'collectible',
           position: [10, -0.75, -2],
-          modelUrl: '/models/starters/star.glb',
+          modelUrl: '/models/props/gem.glb',
           shape: 'model',
           blocks: [
             { id: 'obby-rainbow-gem-one-touch', block_type: 'when_touches', inputs: { target: 'Runner' } },
@@ -340,7 +344,7 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Rainbow Gem Two',
           type: 'collectible',
           position: [20, -0.75, -2],
-          modelUrl: '/models/starters/star.glb',
+          modelUrl: '/models/props/ruby.glb',
           shape: 'model',
           blocks: [
             { id: 'obby-rainbow-gem-two-touch', block_type: 'when_touches', inputs: { target: 'Runner' } },
@@ -377,7 +381,7 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
     title: 'Turbo Track',
     description: 'Drive a speedy car around the track and cross the finish line.',
     genre: 'Racing',
-    cardArt: '/backdrops/city.svg',
+    cardArt: '/backdrops/worlds/racing.webp',
     budgets: { ...CONSERVATIVE_BUDGETS },
     scenes: [{
       id: 'racing-turbo-track',
@@ -410,8 +414,9 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Road Cone One',
           type: 'obstacle',
           position: [9, -0.75, 0],
-          shape: 'cone',
           color: '#f97316',
+          modelUrl: '/models/props/road-cone.glb',
+          shape: 'model',
           blocks: [
             { id: 'racing-cone-one-spin', block_type: 'forever', children: [{ id: 'racing-cone-one-turn', block_type: 'rotate', inputs: { x: 0, y: 4, z: 0 } }] },
             { id: 'racing-cone-one-touch', block_type: 'when_touches', inputs: { target: 'Speedy Car' } },
@@ -424,8 +429,9 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Road Cone Two',
           type: 'obstacle',
           position: [23, -0.75, 1],
-          shape: 'cone',
           color: '#fb7185',
+          modelUrl: '/models/props/road-cone.glb',
+          shape: 'model',
           blocks: [
             { id: 'racing-cone-two-spin', block_type: 'forever', children: [{ id: 'racing-cone-two-turn', block_type: 'rotate', inputs: { x: 0, y: -4, z: 0 } }] },
             { id: 'racing-cone-two-touch', block_type: 'when_touches', inputs: { target: 'Speedy Car' } },
@@ -466,7 +472,7 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Finish Flag',
           type: 'collectible',
           position: [35, -0.75, -2],
-          modelUrl: '/models/starters/star.glb',
+          modelUrl: '/models/props/finish-flag.glb',
           shape: 'model',
           blocks: [
             { id: 'racing-finish-touch', block_type: 'when_touches', inputs: { target: 'Speedy Car' } },
@@ -489,7 +495,7 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
     title: 'Castle Story',
     description: 'Guide a brave explorer through a castle story and find the treasure.',
     genre: 'Story adventure',
-    cardArt: '/backdrops/castle.svg',
+    cardArt: '/backdrops/worlds/story.webp',
     budgets: { ...CONSERVATIVE_BUDGETS },
     scenes: [{
       id: 'story-castle-quest',
@@ -587,7 +593,7 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
     title: 'Happy Pet Park',
     description: 'Take a playful puppy through the park and fetch a sparkling ball.',
     genre: 'Pet world',
-    cardArt: '/backdrops/farm.svg',
+    cardArt: '/backdrops/worlds/pet.webp',
     budgets: { ...CONSERVATIVE_BUDGETS },
     scenes: [{
       id: 'pet-park',
@@ -634,8 +640,9 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Crunchy Treat One',
           type: 'collectible',
           position: [13, -0.75, -2],
-          shape: 'sphere',
           color: '#f59e0b',
+          modelUrl: '/models/props/treat.glb',
+          shape: 'model',
           blocks: [
             { id: 'pet-treat-one-touch', block_type: 'when_touches', inputs: { target: 'Puppy' } },
             { id: 'pet-treat-one-say', block_type: 'say', inputs: { text: 'Yum! One treat found.' } },
@@ -648,8 +655,9 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Crunchy Treat Two',
           type: 'collectible',
           position: [25, -0.75, -2],
-          shape: 'sphere',
           color: '#f97316',
+          modelUrl: '/models/props/treat.glb',
+          shape: 'model',
           blocks: [
             { id: 'pet-treat-two-touch', block_type: 'when_touches', inputs: { target: 'Puppy' } },
             { id: 'pet-treat-two-say', block_type: 'say', inputs: { text: 'Yum! The fetch ball is close.' } },
@@ -662,7 +670,7 @@ const WORLD_TEMPLATE_SOURCE: WorldTemplate[] = [
           name: 'Sparkle Ball',
           type: 'collectible',
           position: [35, -0.75, -2],
-          modelUrl: '/models/starters/star.glb',
+          modelUrl: '/models/props/sparkle-ball.glb',
           shape: 'model',
           blocks: [
             { id: 'pet-ball-touch', block_type: 'when_touches', inputs: { target: 'Puppy' } },

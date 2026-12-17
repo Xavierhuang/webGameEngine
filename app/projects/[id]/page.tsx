@@ -1,3 +1,4 @@
+import { ProjectCover } from '@/components/projects/ProjectCover';
 import { query, queryOne } from '@/lib/mysql/server';
 import { notFound } from 'next/navigation';
 import { resolveCurrentActor } from '@/lib/auth/actor';
@@ -5,7 +6,6 @@ import { requireProjectView } from '@/lib/auth/access';
 import Link from 'next/link';
 import { Play, Edit, GitFork, Heart, Ghost, Lock } from 'lucide-react';
 import { AppNav } from '@/components/common/AppNav';
-import { PageBackdrop } from '@/components/common/PageBackdrop';
 import { RemixButton } from '@/components/projects/RemixButton';
 import { LikeButton } from '@/components/projects/LikeButton';
 import { ReportButton } from '@/components/projects/ReportButton';
@@ -53,22 +53,17 @@ export default async function ProjectPage(props: { params: Promise<{ id: string 
   );
 
   return (
-    <Shell signedInAs={actor.kind !== 'anonymous' ? project.author_name : undefined}>
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.2fr_1fr]">
+    <Shell signedInAs={actor.kind === 'user' ? (authorized.access.isOwner ? project.author_name : 'Player') : undefined}>
+      <div className="studio-panel grid grid-cols-1 gap-8 p-5 md:p-8 lg:grid-cols-[1.2fr_1fr]">
         <div>
-          <div className="relative flex h-64 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-blue-200 via-purple-200 to-pink-200">
-            {project.thumbnail_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={project.thumbnail_url} alt={project.title} className="h-full w-full object-cover" />
-            ) : (
-              <span className="text-7xl drop-shadow-lg">{genreEmoji(project.genre)}</span>
-            )}
+          <div className="relative aspect-video overflow-hidden rounded-3xl shadow-lg shadow-violet-100">
+            <ProjectCover genre={project.genre} thumbnail={project.thumbnail_url} />
           </div>
 
           <div className="mt-5 flex flex-wrap gap-2">
             <Link
               href={`/play/${project.id}`}
-              className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+              className="studio-primary"
             >
               <Play className="h-4 w-4" />
               {t('project.play')}
@@ -81,7 +76,7 @@ export default async function ProjectPage(props: { params: Promise<{ id: string 
             {authorized.access.isOwner ? (
               <Link
                 href={`/editor/${project.id}`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-800 transition hover:border-slate-300"
+                className="studio-secondary"
               >
                 <Edit className="h-4 w-4" />
                 {t('project.edit')}
@@ -93,7 +88,7 @@ export default async function ProjectPage(props: { params: Promise<{ id: string 
         </div>
 
         <div>
-          <h1 className="text-3xl font-black tracking-tight text-slate-900">{project.title}</h1>
+          <h1 className="studio-heading break-words">{project.title}</h1>
           <p className="mt-1 text-slate-600">{t('project.by')} {project.author_name || 'Someone'}</p>
 
           {project.parent_title && (
@@ -143,9 +138,8 @@ export default async function ProjectPage(props: { params: Promise<{ id: string 
 
 function Shell({ children, signedInAs }: { children: React.ReactNode; signedInAs?: string }) {
   return (
-    <div className="relative min-h-screen overflow-hidden bg-white">
+    <div className="studio-body studio-page">
       <AppNav signedInAs={signedInAs} />
-      <PageBackdrop />
       <div className="relative mx-auto max-w-6xl px-6 pb-20 pt-10">{children}</div>
     </div>
   );
@@ -161,7 +155,7 @@ function Message({
   children: React.ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center">
+    <div className="studio-panel mx-auto max-w-md px-6 py-12 text-center">
       <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
         {icon}
       </div>
@@ -169,7 +163,7 @@ function Message({
       <p className="mt-1 text-sm leading-relaxed text-slate-600">{children}</p>
       <Link
         href="/explore"
-        className="mt-5 inline-flex rounded-full bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+        className="studio-primary mt-5"
       >
         Browse other games
       </Link>
@@ -185,15 +179,4 @@ function Stat({ icon, value, label }: { icon: React.ReactNode; value: number; la
       <span>{label}</span>
     </div>
   );
-}
-
-function genreEmoji(genre: string | null | undefined): string {
-  switch ((genre ?? '').toLowerCase()) {
-    case 'platformer': return '🏃';
-    case 'puzzle': return '🧩';
-    case 'adventure': return '🗺️';
-    case 'racing': return '🏎️';
-    case 'arcade': return '🕹️';
-    default: return '🎮';
-  }
 }

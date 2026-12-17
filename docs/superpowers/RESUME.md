@@ -109,10 +109,21 @@ list. Done, verified locally (`type-check`, `lint` 0 errors, `test:all`,
   moved out; the file is ~2,300 lines from ~2,600. The RuntimeContext
   literal is still inside `GameObject` and is the next cut.
 
-Still open after both passes:
+Third round (same day):
 
-- The Minion FBX (7.6 MB): converting it to GLB needs a pass through the
-  material-repair logic in `lib/models/minionMaterials.ts`; not attempted.
+- **Re-review on edit.** Approval captures a `publication_snapshots` row;
+  `/play` serves it to strangers (`access.reason === 'published'`) and the
+  live graph to the owner and moderators. `POST /api/projects/[id]/publication`
+  captures a pending update; `GET` reports published/pending/rejected
+  revisions for the share dialog; the admin route decides updates by
+  `snapshotId`. `test/visual/publish-flow.mjs` covers share → 404 → approve
+  → play → edit → still old → submit update → publish update → new.
+- **Minion is a 0.8 MB GLB** (`tools/minion/convert.mjs`); the FBX stays as
+  the converter's source and for the asset-hash test. `repairMinionMaterials`
+  accepts both URLs and re-attaches the overalls texture on `lambert3`.
+
+Still open after all three rounds:
+
 - Nonce-based CSP (currently `'unsafe-inline'` for scripts), config
   validation at boot, performance budgets, RTL review.
 - Durable-work T5–T7: guest claiming, S3 asset store, deletion pipeline.

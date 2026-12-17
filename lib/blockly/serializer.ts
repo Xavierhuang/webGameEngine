@@ -244,7 +244,7 @@ function strip<T extends Record<string, any>>(obj: T): T {
 export function normalizeDbBlocks(rows: any[]): LogicBlock[] {
   const sorted = [...(rows ?? [])].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
   const out: LogicBlock[] = [];
-  for (const row of sorted) {
+  for (const [index, row] of sorted.entries()) {
     const data = typeof row.block_data === 'string' ? JSON.parse(row.block_data || '{}') : row.block_data ?? {};
     const inputs: Record<string, any> = { ...(data.inputs ?? {}), ...(row.inputs ?? {}) };
     // Fold leftover legacy scalars (key, action, direction, ...) into inputs.
@@ -264,7 +264,12 @@ export function normalizeDbBlocks(rows: any[]): LogicBlock[] {
       elseChildren: row.elseChildren ?? data.elseChildren,
     });
     out.push(block);
-    const legacy = legacyBodyBlock(block);
+    // Only infer a move from the key for an empty stack. A modern key
+    // event already has a body, and inferring it again doubles it on save.
+    // Explicit legacy actions, stored on the hat itself, still get expanded.
+    const next = sorted[index + 1];
+    const hasBody = next && !HAT_TYPES.has(next.block_type);
+    const legacy = hasBody && !inputs.action ? null : legacyBodyBlock(block);
     if (legacy) out.push(legacy);
   }
   return out;

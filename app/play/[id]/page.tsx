@@ -6,6 +6,7 @@ import GamePlayer from '@/components/player/GamePlayer';
 import type { Project } from '@/types/game';
 import { CommandServiceError, writePlaySnapshot } from '@/lib/projects/commandService';
 import type { ProjectSnapshot } from '@/lib/projects/projectSnapshot';
+import { loadPublishedSnapshot } from '@/lib/publication/service';
 
 interface PlayPageProps {
   params: Promise<{ id: string }>;
@@ -21,7 +22,14 @@ export default async function PlayPage({ params }: PlayPageProps) {
     notFound();
   }
 
-  const rendered = await createRenderedPlaySnapshot(id);
+  // A stranger plays the version a moderator approved, not the live graph:
+  // edits after approval wait for review. The owner and moderators see the
+  // live graph so they can check what they are about to publish. Projects
+  // published before snapshots existed (the seeded examples) fall back to
+  // the live graph.
+  const rendered = authorized.access.reason === 'published'
+    ? (await loadPublishedSnapshot(id)) ?? (await createRenderedPlaySnapshot(id))
+    : await createRenderedPlaySnapshot(id);
   if (!rendered) notFound();
 
   const worldIdentity = await queryOne<{ project_id: string; template_id: string; template_version: number | string }>(

@@ -184,7 +184,13 @@ export async function resolveConsent(
     return { ok: false, reason: 'expired' };
   }
 
-  await withTransaction(async (connection) => {
+  const applied = await withTransaction(async (connection) => {
+    // A concurrent decision or resend can close the token after the initial read.
+    const [result] = await connection.execute<import('mysql2/promise').ResultSetHeader>(
+      "UPDATE parental_consents SET status = ?, responded_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending' AND expires_at > CURRENT_TIMESTAMP",
+      [decision, record.id],
+    );
+    if (result.affectedRows !== 1) return false;
     // Sibling invalidation: any other pending token for the same child
     // becomes 'expired' in the same transaction. Prevents a resend
     // handed out just before the parent clicked from being reusable.
@@ -193,10 +199,6 @@ export async function resolveConsent(
       [record.child_profile_id, record.id],
     );
 
-    await connection.execute(
-      'UPDATE parental_consents SET status = ?, responded_at = CURRENT_TIMESTAMP WHERE id = ?',
-      [decision, record.id],
-    );
 
     // Profile permissions ride the same transaction. Grant unlocks
     // sharing / publishing; denial pins the child at private editing.
@@ -214,8 +216,9 @@ export async function resolveConsent(
         record.child_profile_id,
       ],
     );
+    return true;
   });
-
+  if (!applied) return { ok: false, reason: 'already-answered' };
   return { ok: true, childProfileId: record.child_profile_id, decision };
 }
 

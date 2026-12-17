@@ -22,22 +22,27 @@ export default function WorldTemplatePreview({
   closeLabel,
   previewLabel,
   returnFocusRef,
+  action,
 }: {
-  template: WorldTemplateCardData;
+  template: Pick<WorldTemplateCardData, 'id' | 'version' | 'title'>;
   project: Project;
   onClose: () => void;
   closeLabel: string;
   previewLabel: string;
   returnFocusRef: React.RefObject<HTMLButtonElement | null>;
+  action?: React.ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    const trigger = returnFocusRef.current;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     closeButtonRef.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !document.fullscreenElement) {
         event.preventDefault();
         onClose();
         return;
@@ -71,7 +76,8 @@ export default function WorldTemplatePreview({
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      returnFocusRef.current?.focus();
+      document.body.style.overflow = originalOverflow;
+      trigger?.focus({ preventScroll: true });
     };
   }, [onClose, returnFocusRef]);
 
@@ -86,11 +92,12 @@ export default function WorldTemplatePreview({
         tabIndex={-1}
         className="relative flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-white/30 bg-slate-950 shadow-2xl"
       >
-        <header className="flex items-center justify-between gap-4 border-b border-white/15 bg-slate-900 px-4 py-3 text-white sm:px-6">
-          <div>
+        <header className="flex items-center justify-between gap-2 border-b border-white/15 bg-slate-900 px-3 py-3 text-white sm:gap-4 sm:px-6">
+          <div className="me-auto">
             <p className="text-xs font-bold uppercase tracking-wider text-sky-200">{previewLabel}</p>
-            <h2 className="text-lg font-black text-white">{template.title}</h2>
+            <h2 className="text-lg font-black leading-tight text-white">{template.title}</h2>
           </div>
+          {action}
           <button
             ref={closeButtonRef}
             type="button"
@@ -103,6 +110,7 @@ export default function WorldTemplatePreview({
         </header>
         <div className="min-h-0 overflow-y-auto bg-slate-950 p-3 sm:p-5">
           <GamePlayer
+            embedded
             project={project}
             worldIdentity={{ templateId: template.id, templateVersion: template.version }}
           />

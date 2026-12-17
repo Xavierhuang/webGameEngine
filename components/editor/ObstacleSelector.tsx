@@ -14,16 +14,18 @@ interface ObstacleSelectorProps {
 }
 
 const BASIC_OBSTACLES = [
-  { id: 'block', name: 'Block', color: '#EF4444', shape: 'box', size: 60, description: 'Solid impassable cube' },
-  { id: 'pillar', name: 'Pillar', color: '#6B7280', shape: 'cylinder', size: 70, description: 'Tall stone pillar' },
-  { id: 'boulder', name: 'Boulder', color: '#9CA3AF', shape: 'sphere', size: 55, description: 'Rolling boulder' },
-  { id: 'pyramid', name: 'Pyramid', color: '#D97706', shape: 'pyramid', size: 60, description: 'Sharp pyramid' },
+  { id: 'block', name: 'Block', color: '#EF4444', size: 60, description: 'Solid impassable cube' },
+  { id: 'pillar', name: 'Pillar', color: '#6B7280', size: 70, description: 'Tall stone pillar' },
+  { id: 'boulder', name: 'Boulder', color: '#9CA3AF', size: 55, description: 'Rolling boulder' },
+  { id: 'pyramid', name: 'Pyramid', color: '#D97706', size: 60, description: 'Sharp pyramid' },
 ];
 
 const HAZARD_OBSTACLES = [
-  { id: 'cone-spike', name: 'Spike', color: '#374151', shape: 'cone', size: 60, description: 'Pointy spike' },
-  { id: 'ring-spike', name: 'Ring Trap', color: '#F59E0B', shape: 'torus', size: 50, description: 'Hazard ring' },
-  { id: 'capsule-bumper', name: 'Bumper', color: '#10B981', shape: 'capsule', size: 60, description: 'Bouncy bumper' },
+  { id: 'road-cone', name: 'Road Cone', color: '#FF631F', size: 65, description: 'Striped traffic cone' },
+  { id: 'cloud', name: 'Cloud', color: '#D1EAFF', size: 85, description: 'Puffy cloud' },
+  { id: 'cone-spike', name: 'Spike', color: '#374151', size: 60, description: 'Pointy spike' },
+  { id: 'ring-spike', name: 'Ring Trap', color: '#F59E0B', size: 50, description: 'Hazard ring' },
+  { id: 'capsule-bumper', name: 'Bumper', color: '#10B981', size: 60, description: 'Bouncy bumper' },
 ];
 
 export default function ObstacleSelector({
@@ -70,14 +72,16 @@ export default function ObstacleSelector({
                   id: item.id,
                   name: item.name,
                   color: item.color,
-                  shape: item.shape,
+                  shape: 'model',
+                  model_url: `/models/props/${item.id}.glb`,
                   size: item.size,
                   description: item.description,
                 });
                 onClose();
               }}
             >
-              <ShapePreview shape={item.shape} color={item.color} />
+              <ShapePreview shape="model" color={item.color} modelUrl={`/models/props/${item.id}.glb`}
+                modelBounds={{ min: { x: -0.5, y: 0, z: -0.5 }, max: { x: 0.5, y: 1, z: 0.5 } }} />
             </SelectorTile>
           ))}
         </div>

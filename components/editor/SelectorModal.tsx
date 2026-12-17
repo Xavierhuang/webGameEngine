@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useStudioDialog } from './useStudioDialog';
 import { X, Search } from 'lucide-react';
 import { PALETTE } from '../common/design';
 
@@ -52,15 +52,7 @@ export function SelectorModal({
   };
   children: React.ReactNode;
 }) {
-  // Escape key closes the modal — table-stakes accessibility.
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  const dialogRef = useStudioDialog(isOpen, onClose);
 
   if (!isOpen) return null;
   const chipColor = accent ?? PALETTE.motion;
@@ -71,11 +63,12 @@ export function SelectorModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden border border-slate-200"
+        ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}
+        className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden border border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+        <div className="flex items-center justify-between px-6 py-5 border-b border-violet-100 bg-violet-50/80">
           <div className="flex items-center gap-3 min-w-0">
             <span
               className="inline-flex items-center justify-center w-10 h-10 rounded-xl text-white shrink-0"
@@ -89,7 +82,7 @@ export function SelectorModal({
                   {eyebrow}
                 </div>
               )}
-              <h2 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 truncate">
+              <h2 className="font-[family-name:var(--display)] text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 truncate">
                 {title}
               </h2>
             </div>
@@ -113,7 +106,7 @@ export function SelectorModal({
                   <button
                     key={t.id}
                     onClick={() => onTabChange?.(t.id)}
-                    className={`text-sm font-semibold px-4 py-2.5 rounded-t-lg border-b-2 transition whitespace-nowrap ${
+                    className={`text-sm font-extrabold px-4 py-2.5 rounded-t-lg border-b-2 transition whitespace-nowrap ${
                       isActive
                         ? 'text-slate-900 border-slate-900'
                         : 'text-slate-500 border-transparent hover:text-slate-800'
@@ -155,7 +148,7 @@ export function SelectorModal({
         )}
 
         {/* Scrollable body */}
-        <div className="overflow-y-auto flex-1 p-6">{children}</div>
+        <div className="overflow-y-auto flex-1 p-5">{children}</div>
       </div>
     </div>
   );
@@ -187,9 +180,9 @@ export function SelectorTile({
     <button
       onClick={onClick}
       onMouseEnter={onMouseEnter}
-      className="group text-left rounded-2xl border border-slate-200 bg-white p-3 hover:border-slate-300 hover:shadow-md transition"
+      className="group min-w-0 rounded-2xl border border-violet-100 bg-white p-3 text-start transition hover:border-violet-400 hover:shadow-md focus-visible:ring-2 focus-visible:ring-violet-500"
     >
-      <div className="relative aspect-square rounded-xl bg-slate-50 mb-3 overflow-hidden">
+      <div className="relative aspect-[1.18] rounded-xl bg-gradient-to-b from-violet-50 to-sky-50 mb-3 overflow-hidden">
         <div className="absolute inset-0">{children}</div>
         {badge && (
           <span className="absolute top-2 left-2 text-[9px] font-bold uppercase tracking-wider bg-white/90 text-slate-700 rounded-full px-2 py-0.5 shadow-sm">

@@ -61,9 +61,9 @@ export default function ForgotPasswordPage() {
     >
       <form onSubmit={handleReset} className="space-y-4">
         <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-1.5">{t('auth.forgot.emailLabel')}</label>
+          <label htmlFor="recovery-email" className="block text-sm font-semibold text-slate-800 mb-1.5">{t('auth.forgot.emailLabel')}</label>
           <input
-            type="email"
+            type="email" id="recovery-email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -74,13 +74,13 @@ export default function ForgotPasswordPage() {
         </div>
 
         {error && (
-          <div className="rounded-lg bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
+          <div role="alert" className="rounded-lg bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
             {error}
           </div>
         )}
 
         {message && (
-          <div className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 text-sm">
+          <div role="status" className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 text-sm">
             {message}
           </div>
         )}

@@ -1,3 +1,5 @@
+import { accountLink } from '@/lib/email/links';
+import { accountEmail, enrollmentProfile } from '@/lib/auth/enrollment';
 import { NextRequest, NextResponse } from 'next/server';
 import { rateLimit, clientKey, retryMessage } from '@/lib/safety/rateLimit';
 import { queryOne, withTransaction } from '@/lib/mysql/server';
@@ -48,14 +50,14 @@ export async function POST(request: NextRequest) {
   try {
     const { email, password, displayName } = await request.json();
 
-    if (typeof email !== 'string' || !email.includes('@')) {
+    const normalizedEmail = accountEmail(email);
+    if (!normalizedEmail) {
       return NextResponse.json({ error: 'A valid email is required.' }, { status: 400 });
     }
     if (typeof password !== 'string' || password.length < 8) {
       return NextResponse.json({ error: 'Password must be at least 8 characters.' }, { status: 400 });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
     const existingUser = await queryOne<{ id: string }>(
       'SELECT id FROM users WHERE email = ?',
       [normalizedEmail],
@@ -69,7 +71,6 @@ export async function POST(request: NextRequest) {
 
     const passwordHash = await hashPassword(password);
     const userId = randomUUID();
-    const profileId = randomUUID();
     const name = typeof displayName === 'string' && displayName.trim().length > 0
       ? displayName.trim().slice(0, 100)
       : `parent_${userId.substring(0, 8)}`;
@@ -84,25 +85,12 @@ export async function POST(request: NextRequest) {
         'INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)',
         [userId, normalizedEmail, passwordHash],
       );
+      const profileId = await enrollmentProfile(connection, userId);
       await connection.execute(
-        `INSERT INTO profiles
-           (id, user_id, username, display_name, role, parental_approval,
-            content_filter_level, can_share, can_publish, parent_email)
-         VALUES (?, ?, ?, ?, 'parent', ?, ?, ?, ?, ?)`,
-        [
-          profileId,
-          userId,
-          name,
-          name,
-          // A parent's own approval flag flips true only after email
-          // verification. Before that, the account exists but consent
-          // actions taken by it are rejected by the consent route.
-          false,
-          2,
-          false,
-          false,
-          normalizedEmail,
-        ],
+        `UPDATE profiles SET username = ?, display_name = ?, role = 'parent', parental_approval = 0,
+                content_filter_level = 2, can_share = 0, can_publish = 0, parent_email = ?
+          WHERE id = ? AND user_id = ?`,
+        [`parent_${userId.slice(0, 8)}`, name, normalizedEmail, profileId, userId],
       );
 
       // Purpose-bound token reusing the consent_tokens table (see
@@ -120,8 +108,7 @@ export async function POST(request: NextRequest) {
     // the parent is told so explicitly — no fallback URL is returned to
     // the client because there is no non-attacker context in which the
     // caller of parent-enrollment should ever see the raw token.
-    const origin = request.nextUrl.origin;
-    const verificationUrl = `${origin}/auth/verify-parent?token=${verificationToken}`;
+    const verificationUrl = accountLink('/auth/verify-parent', verificationToken, request.nextUrl.origin);
     const emailResult = await sendEmail({
       to: normalizedEmail,
       subject: 'Verify your lingplay parent account',
@@ -154,7 +141,10 @@ export async function POST(request: NextRequest) {
     });
     return response;
   } catch (error: any) {
-    console.error('Parent enrollment error:', error);
+    if (error?.code === 'ER_DUP_ENTRY') {
+      return NextResponse.json({ error: 'That email or username is already in use.' }, { status: 409 });
+    }
+    console.error('Enrollment failed', error?.code ?? 'unknown');
     return NextResponse.json({ error: 'Failed to enroll parent account.' }, { status: 500 });
   }
 }

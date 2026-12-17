@@ -1,27 +1,28 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Check, Lightbulb } from 'lucide-react';
 import { TUTORIALS, getTutorial, LEVEL_LABELS, type Tutorial } from '@/lib/tutorials/catalog';
 import { localizeTutorial, localizeTutorials, levelLabel } from '@/lib/tutorials/translations';
 import { useLocale, useTranslator } from '@/components/common/LocaleProvider';
+import { LessonIcon } from './LessonIcon';
 import { TutorialSpotlight } from './TutorialSpotlight';
 
 const STORAGE_KEY = 'lingplay-tutorial-progress';
 
 /** Progress is per-tutorial step index, kept locally — no account needed. */
-function loadProgress(): Record<string, number> {
+function loadProgress(storageKey: string): Record<string, number> {
   if (typeof window === 'undefined') return {};
   try {
-    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '{}');
+    return JSON.parse(window.localStorage.getItem(storageKey) || '{}');
   } catch {
     return {};
   }
 }
 
-function saveProgress(progress: Record<string, number>) {
+function saveProgress(storageKey: string, progress: Record<string, number>) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    window.localStorage.setItem(storageKey, JSON.stringify(progress));
   } catch {
     /* private browsing — progress just won't persist */
   }
@@ -64,7 +65,9 @@ function saveServerProgress(tutorialId: string, step: number) {
 export function TutorialPanel({
   onClose,
   initialTutorialId,
+  profileId,
 }: {
+  profileId: string;
   onClose: () => void;
   /** Open straight into this tutorial — how a /learn card lands in the editor. */
   initialTutorialId?: string;
@@ -77,38 +80,56 @@ export function TutorialPanel({
   const [step, setStep] = useState(0);
   const [progress, setProgress] = useState<Record<string, number>>({});
 
+  const storageKey = STORAGE_KEY + ':' + profileId;
+  const navigated = useRef(false);
+
   useEffect(() => {
-    const local = loadProgress();
+    const initial = initialTutorialId ? getTutorial(initialTutorialId) : undefined;
+    const restore = (values: Record<string, number>) => {
+      if (!initial || navigated.current) return;
+      const saved = Number(values[initial.id]);
+      // A completed lesson starts at the beginning for review.
+      setStep(Number.isInteger(saved) && saved > 0 && saved < initial.steps.length - 1 ? saved : 0);
+    };
+    const local = loadProgress(storageKey);
+    restore(local);
     setProgress(local);
     let cancelled = false;
     loadServerProgress().then((remote) => {
       if (cancelled || !remote) return;
-      // Furthest step wins per tutorial, whichever side has it.
-      const merged: Record<string, number> = { ...local };
+      const merged = loadProgress(storageKey);
       for (const [id, value] of Object.entries(remote)) {
         merged[id] = Math.max(merged[id] ?? -1, Number(value));
       }
-      setProgress(merged);
-      saveProgress(merged);
+      restore(merged);
+      setProgress(current => {
+        const result = { ...current };
+        for (const [id, value] of Object.entries(merged)) result[id] = Math.max(current[id] ?? -1, value);
+        return result;
+      });
+      saveProgress(storageKey, merged);
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [storageKey, initialTutorialId]);
 
   const tutorials = localizeTutorials(TUTORIALS, locale);
   const tutorial = activeId ? (() => { const base = getTutorial(activeId); return base ? localizeTutorial(base, locale) : null; })() : null;
 
   const open = (t: Tutorial) => {
+    navigated.current = true;
     setActiveId(t.id);
-    setStep(Math.min(progress[t.id] ?? 0, t.steps.length - 1));
+    const saved = progress[t.id] ?? 0;
+    setStep(saved > 0 && saved < t.steps.length - 1 ? saved : 0);
   };
 
   const goTo = (next: number) => {
     if (!tutorial) return;
     const clamped = Math.max(0, Math.min(next, tutorial.steps.length - 1));
+    navigated.current = true;
     setStep(clamped);
-    const updated = { ...progress, [tutorial.id]: clamped };
+    const updated = { ...progress, [tutorial.id]: Math.max(progress[tutorial.id] ?? 0, clamped) };
     setProgress(updated);
-    saveProgress(updated);
+    saveProgress(storageKey, updated);
     saveServerProgress(tutorial.id, clamped);
   };
 
@@ -142,10 +163,10 @@ export function TutorialPanel({
               <button
                 key={tut.id}
                 onClick={() => open(tut)}
-                className="w-full rounded-xl border border-slate-200 p-3 text-left transition hover:border-slate-300 hover:bg-slate-50"
+                className="w-full rounded-2xl border border-violet-100 p-3 text-start transition hover:border-violet-300 hover:bg-violet-50"
               >
                 <div className="flex items-start gap-2.5">
-                  <span className="text-xl leading-none">{tut.emoji}</span>
+                  <LessonIcon id={tut.id} compact />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-bold text-slate-900">{tut.title}</span>
@@ -179,6 +200,9 @@ export function TutorialPanel({
             </div>
 
             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="mb-3 h-2 overflow-hidden rounded-full bg-violet-100" aria-hidden="true">
+                <div className="h-full rounded-full bg-violet-600" style={{ width: ((step + 1) / tutorial.steps.length) * 100 + '%' }} />
+              </div>
               {t('learn.panel.stepOf').replace('{step}', String(step + 1)).replace('{total}', String(tutorial.steps.length))}
             </div>
             <h3 className="text-base font-bold text-slate-900">{tutorial.steps[step].title}</h3>
@@ -228,7 +252,7 @@ export function TutorialPanel({
             {step < tutorial.steps.length - 1 ? (
               <button
                 onClick={() => goTo(step + 1)}
-                className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                className="inline-flex items-center gap-1 rounded-xl bg-violet-600 px-4 py-2 text-sm font-extrabold text-white transition hover:bg-violet-700"
               >
                 {t('learn.panel.next')}
                 <ChevronRight className="h-3 w-3" />

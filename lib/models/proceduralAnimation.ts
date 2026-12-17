@@ -3,21 +3,14 @@
  *
  * Pure maths, no THREE import, so it can be unit-tested in node.
  *
- * Every starter GLB produced by tools/metal-starters contains **zero**
- * animation clips — verified by reading the GLB JSON chunk. The editor's
- * Idle/Walk/Run/Jump/Fall dropdown drives a real THREE.AnimationMixer, so for
- * those models it selected a clip that did not exist and nothing moved: the
- * control looked functional and did nothing.
- *
- * The starters do, however, name their parts semantically (`Head`, `ArmLeft`,
- * `LegRight`, `Torso`, …), which is enough to animate them by rotating limbs
- * about sensible axes. This module maps (part name, state, time) to a rotation
- * offset in radians, applied on top of each part's rest pose.
+ * Catalog models expose pivots at the shoulders, hips, wings and axles.
+ * Imported models can still use the general humanoid name matching.
  */
 
 export type AnimationState = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'stop' | 'none';
 
-export type PartKind = 'head' | 'armLeft' | 'armRight' | 'legLeft' | 'legRight' | 'torso' | 'other';
+export type PartKind = 'head' | 'armLeft' | 'armRight' | 'legLeft' | 'legRight' | 'torso'
+  | 'pawA' | 'pawB' | 'wingLeft' | 'wingRight' | 'butterflyLeft' | 'butterflyRight' | 'tail' | 'wheel' | 'propeller' | 'other';
 
 export interface PartTransform {
   /** Radians, added to the part's rest rotation. */
@@ -35,7 +28,20 @@ export const REST: PartTransform = { rotationX: 0, rotationY: 0, rotationZ: 0, o
  * `arm_left`, `LeftArm`, `l_arm` and similar, because uploaded models don't
  * follow the starters' convention.
  */
-export function classifyPart(name: string): PartKind {
+export function classifyPart(name: string, catalogJoint = false): PartKind {
+  if (catalogJoint) {
+    // Each diagonal pair of paws swings together.
+    if (name === 'LegFrontLeft' || name === 'LegBackRight') return 'pawA';
+    if (name === 'LegFrontRight' || name === 'LegBackLeft') return 'pawB';
+    if (name === 'ButterflyWingLeft') return 'butterflyLeft';
+    if (name === 'ButterflyWingRight') return 'butterflyRight';
+    if (name === 'WingLeft') return 'wingLeft';
+    if (name === 'WingRight') return 'wingRight';
+    if (name === 'Tail') return 'tail';
+    if (name.startsWith('Tire')) return 'wheel';
+    if (name === 'Propeller') return 'propeller';
+  }
+
   const n = (name || '').toLowerCase().replace(/[_\-.\s]/g, '');
   if (!n) return 'other';
 
@@ -111,6 +117,21 @@ export function partTransform(
   const swing = Math.sin(phase) * gait.swing;
 
   switch (part) {
+    case 'pawA':
+    case 'pawB':
+      return { ...REST, rotationZ: swing * (part === 'pawA' ? .72 : -.72) };
+    case 'tail':
+      return { ...REST, rotationY: Math.sin(phase * 1.3) * .22 };
+    case 'butterflyLeft':
+    case 'butterflyRight':
+      return { ...REST, rotationY: (.3 + .3 * Math.sin(phase * 2.2)) * (part === 'butterflyLeft' ? -1 : 1) };
+    case 'wingLeft':
+    case 'wingRight':
+      return { ...REST, rotationZ: Math.sin(phase * 1.5) * (part === 'wingLeft' ? -.24 : .24) };
+    case 'wheel':
+      return state === 'walk' || state === 'run' ? { ...REST, rotationZ: -phase } : REST;
+    case 'propeller':
+      return { ...REST, rotationX: phase * 2 };
     // Limbs swing about X (forward/back). Left and right are opposed, and arms
     // oppose the leg on the same side.
     case 'armLeft':

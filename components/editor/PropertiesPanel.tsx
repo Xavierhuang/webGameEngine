@@ -24,7 +24,7 @@ interface PropertiesPanelProps {
   onUpdate: (updates: any) => void;
   onDelete?: () => void;
   onDuplicate?: () => void;
-  objectHistory?: Array<{ id: string; objectId: string; action: string; payload: any; at: number }>;
+  objectHistory?: Array<{ id: string; objectId: string; action: string; at: number }>;
   onClearHistoryForObject?: (objectId: string) => void;
 }
 
@@ -37,6 +37,10 @@ export default function PropertiesPanel({
   onClearHistoryForObject,
 }: PropertiesPanelProps) {
   const t = useTranslator();
+  const historyLabels: Record<string, string> = {
+    add: t('editor.addScene'), move: t('editor.move'), scale: t('editor.scale'),
+    update: t('projects.card.edit'), delete: t('editor.common.remove'),
+  };
   const [showAnimationEditor, setShowAnimationEditor] = useState(false);
   const [showPaintEditor, setShowPaintEditor] = useState(false);
 
@@ -76,40 +80,24 @@ export default function PropertiesPanel({
 
       <div className="space-y-4">
         {/* Object History */}
-        {selectedObject && (
-          <div className="rounded-xl border border-slate-200 bg-white p-3">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-                {t('editor.history')}
-              </span>
-              <button
-                onClick={() => onClearHistoryForObject && onClearHistoryForObject(selectedObject.id)}
-                className="text-xs font-medium text-slate-600 hover:text-slate-900"
-              >
-                {t('editor.clear')}
-              </button>
-            </div>
-            <div className="space-y-1.5 max-h-40 overflow-auto pr-1">
-              {(objectHistory || [])
-                .filter((h) => h.objectId === selectedObject.id)
-                .slice(-10)
-                .reverse()
-                .map((h) => (
-                  <div key={h.id} className="text-[11px] bg-slate-50 border border-slate-200 rounded-lg p-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-800">{h.action}</span>
-                      <span className="text-slate-400 font-mono">{new Date(h.at).toLocaleTimeString()}</span>
-                    </div>
-                    <pre className="mt-1 whitespace-pre-wrap break-words text-slate-600 font-mono text-[10px]">
-{JSON.stringify(h.payload, null, 2)}
-                    </pre>
-                  </div>
-                ))}
-            </div>
-          </div>
+        {objectHistory?.some((entry) => entry.objectId === selectedObject.id) && (
+          <details key={selectedObject.id} className="rounded-xl border border-violet-100 bg-violet-50 p-3">
+            <summary className="cursor-pointer text-xs font-extrabold text-violet-800">{t('editor.history')}</summary>
+            <ol className="mt-2 max-h-40 space-y-1.5 overflow-auto">
+              {objectHistory.filter(entry => entry.objectId === selectedObject.id).slice(-10).reverse().map(entry => (
+                <li key={entry.id} className="flex items-center justify-between rounded-lg bg-white p-2 text-xs">
+                  <span className="font-bold text-slate-800">{historyLabels[entry.action] ?? entry.action}</span>
+                  <time className="text-slate-500">{new Date(entry.at).toLocaleTimeString()}</time>
+                </li>
+              ))}
+            </ol>
+            <button onClick={() => onClearHistoryForObject?.(selectedObject.id)} className="mt-2 text-xs font-bold text-violet-700">
+              {t('editor.clear')}
+            </button>
+          </details>
         )}
 
-        {selectedObject.properties?.shape === 'particles' && (
+        {currentProps.shape === 'particles' && (
           <div className="rounded-2xl border border-slate-200 p-3 space-y-3">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               {t('editor.properties.effect')}
@@ -122,9 +110,9 @@ export default function PropertiesPanel({
             */}
             <PPField label={t('editor.properties.kind')}>
               <select
-                value={selectedObject.properties?.effect ?? 'sparkle'}
+                value={currentProps.effect ?? 'sparkle'}
                 onChange={(e) =>
-                  onUpdate({ properties: { ...(selectedObject.properties || {}), effect: e.target.value } })
+                  onUpdate({ properties: { ...currentProps, effect: e.target.value } })
                 }
                 className="w-full px-2 py-1 border border-slate-200 rounded-md text-sm text-slate-900"
               >
@@ -146,9 +134,9 @@ export default function PropertiesPanel({
               <div className="flex items-center gap-2">
                 <input
                   type="color"
-                  value={selectedObject.properties?.particleColour ?? '#ffcc33'}
+                  value={currentProps.particleColour ?? '#ffcc33'}
                   onChange={(e) =>
-                    onUpdate({ properties: { ...(selectedObject.properties || {}), particleColour: e.target.value } })
+                    onUpdate({ properties: { ...currentProps, particleColour: e.target.value } })
                   }
                   className="h-8 w-12 cursor-pointer rounded border border-slate-200"
                 />
@@ -157,7 +145,7 @@ export default function PropertiesPanel({
                 <button
                   type="button"
                   onClick={() =>
-                    onUpdate({ properties: { ...(selectedObject.properties || {}), particleColour: null } })
+                    onUpdate({ properties: { ...currentProps, particleColour: null } })
                   }
                   className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 transition hover:border-slate-300"
                 >
@@ -165,28 +153,28 @@ export default function PropertiesPanel({
                 </button>
               </div>
             </PPField>
-            <PPField label={t('editor.properties.particleSizeFmt').replace('%d', String(selectedObject.properties?.particleSize ?? 100))}>
+            <PPField label={t('editor.properties.particleSizeFmt').replace('%%', '%').replace('%d', String(currentProps.particleSize ?? 100))}>
               <input
                 type="range"
                 min={10}
                 max={500}
                 step={10}
-                value={selectedObject.properties?.particleSize ?? 100}
+                value={currentProps.particleSize ?? 100}
                 onChange={(e) =>
-                  onUpdate({ properties: { ...(selectedObject.properties || {}), particleSize: Number(e.target.value) } })
+                  onUpdate({ properties: { ...currentProps, particleSize: Number(e.target.value) } })
                 }
                 className="w-full accent-slate-900"
               />
             </PPField>
-            <PPField label={t('editor.properties.particleAmountFmt').replace('%d', String(selectedObject.properties?.particleAmount ?? 100))}>
+            <PPField label={t('editor.properties.particleAmountFmt').replace('%%', '%').replace('%d', String(currentProps.particleAmount ?? 100))}>
               <input
                 type="range"
                 min={10}
                 max={500}
                 step={10}
-                value={selectedObject.properties?.particleAmount ?? 100}
+                value={currentProps.particleAmount ?? 100}
                 onChange={(e) =>
-                  onUpdate({ properties: { ...(selectedObject.properties || {}), particleAmount: Number(e.target.value) } })
+                  onUpdate({ properties: { ...currentProps, particleAmount: Number(e.target.value) } })
                 }
                 className="w-full accent-slate-900"
               />

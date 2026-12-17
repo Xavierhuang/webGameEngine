@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useCallback } from 'react';
 import { DEFAULT_LOCALE, translate, type Locale, type MessageKey } from '@/lib/i18n/messages';
 
 /**
@@ -30,5 +30,5 @@ export function useLocale(): Locale {
 /** `const t = useTranslator()` → `t('nav.explore')`. */
 export function useTranslator(): (key: MessageKey) => string {
   const locale = useLocale();
-  return (key: MessageKey) => translate(locale, key);
+  return useCallback((key: MessageKey) => translate(locale, key), [locale]);
 }

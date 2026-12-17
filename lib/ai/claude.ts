@@ -1,25 +1,15 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { blockVocabulary } from './blockVocabulary';
+import { requestAstra, type AiTurn } from './astra';
 
-// -----------------------------------------------------------------------------
-// AI client — routes through LingModel by default, with a fallback to direct
-// Anthropic for local dev / debugging. LingModel is Anthropic-wire compatible,
-// so the whole file uses the @anthropic-ai/sdk; only the client construction
-// swaps between (a) Bearer auth against the LingModel proxy and (b) x-api-key
-// direct to api.anthropic.com.
-//
-// Env vars:
-//   LINGMODEL_AUTH_TOKEN     LingCode account bearer token — enables LingModel mode
-//   LINGMODEL_BASE_URL       default https://lingcode.dev/api/inference/anthropic
-//   LINGMODEL_MODEL          default "kimi-k2.7" (internal identifier — never surface upstream branding to users)
-//   ANTHROPIC_API_KEY        legacy fallback; used only if LINGMODEL_AUTH_TOKEN is absent
-//   ANTHROPIC_MODEL          override for direct-Anthropic mode
-// -----------------------------------------------------------------------------
-
+// Astra requires an explicit server opt-in. The default provider order remains
+// LingModel (Anthropic-compatible proxy), then direct Anthropic for local use.
+const useAstra = process.env.LINGPLAY_AI_PROVIDER?.trim() === 'astra';
+const astraKey = process.env.LINGPLAY_OPENAI_API_KEY?.trim();
 const lingmodelToken = process.env.LINGMODEL_AUTH_TOKEN?.trim();
 const anthropicKey = (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY)?.trim();
 
-const USE_LINGMODEL = !!lingmodelToken;
+const USE_LINGMODEL = !useAstra && !!lingmodelToken;
 
 const LINGMODEL_BASE_URL =
   process.env.LINGMODEL_BASE_URL?.trim() ||
@@ -38,7 +28,9 @@ const providerName = USE_LINGMODEL ? 'LingModel' : 'Claude';
 
 let ai: Anthropic | null = null;
 
-if (USE_LINGMODEL) {
+if (useAstra) {
+  if (!astraKey) console.warn('[ai] Astra selected without a project key');
+} else if (USE_LINGMODEL) {
   ai = new Anthropic({
     authToken: lingmodelToken,
     baseURL: LINGMODEL_BASE_URL,
@@ -67,11 +59,28 @@ if (USE_LINGMODEL) {
   );
 }
 
+async function requestText(system: string, messages: AiTurn[], maxTokens: number): Promise<string> {
+  if (useAstra) {
+    if (!astraKey) throw new Error('Astra is not configured');
+    return requestAstra(astraKey, system, messages, maxTokens);
+  }
+  if (!ai) return '';
+  const response = await ai.messages.create({
+    model: activeModel,
+    max_tokens: maxTokens,
+    system,
+    messages,
+  });
+  // LingModel can interleave reasoning blocks with its answer.
+  return response.content.find(block => block.type === 'text')?.text ?? '';
+}
+
 export interface GameGenerationRequest {
   prompt: string;
   age: number;
   complexity?: 'simple' | 'medium' | 'advanced';
   projectContext?: {
+    coordinates?: 'world' | 'legacy';
     projectId?: string;
     title?: string;
     description?: string | null;
@@ -122,20 +131,11 @@ export async function chatWithAI(
   suggestions?: string[];
 }> {
   const systemPrompt = `You are a friendly AI game building assistant helping a ${age}-year-old create their game.
-You work like Lovable - users can keep prompting you to build and refine their game iteratively.
-
-Your job:
-1. Understand what they want to add/change/remove
-2. Actually BUILD it by returning structured updates
-3. Explain what you did in kid-friendly language
-4. Suggest next steps to keep building
-
-You can:
-- Create new scenes, game objects, characters
-- Add logic blocks (movement, events, conditions) to existing objects
-- Modify existing game elements
-- Generate sprites/characters (describe them, we'll generate)
-- Fix bugs and improve gameplay
+Propose one supported edit at a time. You can add one game object, or add logic blocks to an existing object. Match the current scene and use an existing object name for controls. For other requests, explain the steps in the editor and omit the update.
+For new objects, ${projectContext?.coordinates === 'legacy'
+    ? 'place X and Y in pixels near the center (500, 300). Decrease Y by 100 to go up one world unit. Z is in world units.'
+    : 'use 3D world coordinates near the existing objects, with Y increasing upward. Preserve fractional values.'}
+Size is measured in hundredths of a world unit. Use plain language and suggest a next step a child can try.
 
 IMPORTANT: When adding controls/movement to an existing object, use this format:
 {
@@ -161,13 +161,14 @@ When you want to add one new object, return this exact update format:
   "game_object": {
     "type": "character|platform|collectible|obstacle|sprite|sound|particles",
     "name": "Short friendly name",
-    "position": { "x": 0, "y": 0, "z": 0 },
+    "position": { "x": ${projectContext?.coordinates === 'legacy' ? 500 : 0}, "y": ${projectContext?.coordinates === 'legacy' ? 300 : 0}, "z": 0 },
     "color": "#60A5FA",
     "shape": "box|sphere|cylinder|cone|pyramid|torus|capsule|plane|model|circle|particles",
     "size": 50
   }
 }
 
+The child can review, apply, or discard a proposed edit. Describe what will change in plain language, and never claim it has already been applied.
 Return at most one change in the update field. Do not include logic_blocks inside a
 new game object: add the object first, then add its controls in a later turn.
 
@@ -279,14 +280,14 @@ ${blockVocabulary()}
 Always be encouraging, use simple language, and make games fun!
 
 Return your response as JSON with:
-- message: Friendly explanation of what you did/will do
+- message: Friendly explanation of the proposed change
 - update: Structured update to apply to the game (if applicable)
 - suggestions: Array of 2-3 short suggestions for what to build next
 
 Current game context:
-${JSON.stringify(projectContext || {}, null, 2)}`;
+${JSON.stringify(projectContext || {})}`;
 
-  const messages: Anthropic.MessageParam[] = [
+  const messages: AiTurn[] = [
     ...history.map((msg) => ({
       role: (msg.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
       content: msg.content,
@@ -297,26 +298,11 @@ ${JSON.stringify(projectContext || {}, null, 2)}`;
     },
   ];
 
-  if (!ai) {
-    return credentialsMissingResponse();
-  }
+  if (!useAstra && !ai) return credentialsMissingResponse();
 
   try {
-    const response = await ai.messages.create({
-      model: activeModel,
-      max_tokens: 4096,
-      system: systemPrompt,
-      messages: messages as any,
-    });
-
-    // LingModel can return interleaved `thinking` + `text` blocks; pick the first text block.
-    const content = response.content.find((b: any) => b.type === 'text') as
-      | { type: 'text'; text: string }
-      | undefined;
-    if (content && content.type === 'text') {
-      // Try to parse JSON from the response
-      const text = content.text;
-
+    const text = await requestText(systemPrompt, messages, 4096);
+    if (text) {
       // Look for JSON in the response
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
@@ -346,6 +332,10 @@ ${JSON.stringify(projectContext || {}, null, 2)}`;
       message: 'I understand! Let me help you build that.',
     };
   } catch (error: any) {
+    if (useAstra) {
+      console.warn('[ai] Astra could not complete the editor request');
+      return { message: "I couldn't help with that request. Try a different game idea or try again later." };
+    }
     console.error(`${providerName} API error:`, error);
 
     // Provide helpful error messages
@@ -407,29 +397,14 @@ ${JSON.stringify(projectContext || {}, null, 2)}`;
  * a discrete branch.
  */
 export async function askAI(prompt: string, choices?: string[]): Promise<string> {
-  if (!ai) return '';
+  if (useAstra ? !astraKey : !ai) return '';
   const system = choices?.length
     ? `You are an in-game AI called from a Scratch-style block. Answer with EXACTLY ONE of these options, verbatim, with no explanation or punctuation: ${choices.join(' | ')}`
     : 'You are an in-game AI called from a Scratch-style block. Answer in one short sentence — under 20 words. No preamble, no markdown.';
 
   try {
-    const response = await ai.messages.create({
-      model: activeModel,
-      // These budgets have to cover the `thinking` block the upstream emits
-      // before any text, not just the answer. They were 32 (choices) and 200,
-      // sized for the answer alone: `ai_decide` spent its whole 32 on thinking,
-      // returned no text block at all, and every such block in every child's
-      // game silently evaluated to ''. Measured thinking alone at 69-211 tokens
-      // on one-word decisions, so 256 is already too tight. Raise these rather
-      // than trimming them back — the answer is short, the preamble is not.
-      max_tokens: choices?.length ? 512 : 1024,
-      system,
-      messages: [{ role: 'user', content: prompt }],
-    });
-    const content = response.content.find((b: any) => b.type === 'text') as
-      | { type: 'text'; text: string }
-      | undefined;
-    const raw = (content?.text ?? '').trim();
+    // The budget includes reasoning tokens even for a one-word decision.
+    const raw = (await requestText(system, [{ role: 'user', content: prompt }], choices?.length ? 512 : 1024)).trim();
     if (!choices?.length) return raw;
     // Constrain: pick the choice whose lowercase form matches, else fall back to raw.
     const lower = raw.toLowerCase();
@@ -437,7 +412,8 @@ export async function askAI(prompt: string, choices?: string[]): Promise<string>
       ?? choices.find((c) => lower.includes(c.toLowerCase()));
     return match ?? raw;
   } catch (error: any) {
-    console.error(`${providerName} askAI error:`, error?.message ?? error);
+    if (useAstra) console.warn('[ai] Astra could not complete the game request');
+    else console.error(`${providerName} askAI error:`, error?.message ?? error);
     return '';
   }
 }

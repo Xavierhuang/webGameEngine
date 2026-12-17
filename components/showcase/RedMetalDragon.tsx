@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { catalogModelUrl } from '../../lib/models/catalogUrls';
+import { useMemo, useRef, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
@@ -9,22 +10,10 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 function applyDragonMaterial(material: THREE.Material) {
   if (!(material instanceof THREE.MeshStandardMaterial)) return material;
 
-  switch (material.name) {
-    case 'Dragon Red Metal':
-      material.color.setRGB(0.55, 0.012, 0.018);
-      material.metalness = 0.82;
-      material.roughness = 0.24;
-      break;
-    case 'Dark Horn':
-      material.color.setRGB(0.055, 0.018, 0.022);
-      material.metalness = 0.58;
-      material.roughness = 0.3;
-      break;
-    case 'Dark Wing':
-      material.color.setRGB(0.19, 0.012, 0.02);
-      material.metalness = 0.35;
-      material.roughness = 0.42;
-      break;
+  // Preserve the baked paint on the eyes, horns, scales and wing membranes.
+  if (material.name === 'Dragon Red Metal') {
+    material.metalness = 0.4;
+    material.roughness = 0.3;
   }
 
   material.needsUpdate = true;
@@ -33,7 +22,15 @@ function applyDragonMaterial(material: THREE.Material) {
 
 export function RedMetalDragon({ autoRotate = true }: { autoRotate?: boolean }) {
   const group = useRef<THREE.Group>(null);
-  const { scene } = useGLTF('/models/red-metal-dragon.glb');
+  const reduceMotion = useRef(false);
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => { reduceMotion.current = preference.matches; };
+    sync();
+    preference.addEventListener('change', sync);
+    return () => preference.removeEventListener('change', sync);
+  }, []);
+  const { scene } = useGLTF(catalogModelUrl('/models/red-metal-dragon.glb'));
   const dragonScene = useMemo(() => {
     const clone = SkeletonUtils.clone(scene);
 
@@ -51,14 +48,14 @@ export function RedMetalDragon({ autoRotate = true }: { autoRotate?: boolean }) 
   }, [scene]);
 
   useFrame((_, delta) => {
-    if (autoRotate && group.current) group.current.rotation.y += delta * 0.18;
+    if (autoRotate && !reduceMotion.current && group.current) group.current.rotation.y += delta * 0.18;
   });
 
   return (
-    <group ref={group} position={[0, -1.15, 0]} rotation={[0, -0.45, 0]}>
+    <group ref={group} position={[0, -0.344, 0]} rotation={[0, 0.66, 0]}>
       <primitive object={dragonScene} />
     </group>
   );
 }
 
-useGLTF.preload('/models/red-metal-dragon.glb');
+useGLTF.preload(catalogModelUrl('/models/red-metal-dragon.glb'));

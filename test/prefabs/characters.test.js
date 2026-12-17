@@ -90,7 +90,7 @@ eq(extractColor(''), null, 'empty → null');
 // --- library sanity ---
 const minion = CHARACTER_TEMPLATES.find((template) => template.id === 'minion');
 eq(minion?.shape, 'model', 'Minion uses a model shape');
-eq(minion?.model_url, '/models/minion/FBX/Minion_FBX.fbx', 'Minion uses local FBX URL');
+eq(minion?.model_url, '/models/minion/minion.glb', 'Minion uses the converted local GLB');
 eq(minion?.preview_scale, 0.14, 'Minion preview scale');
 eq(Array.isArray(minion?.preview_rotation), true, 'Minion preview rotation is defined');
 
@@ -108,7 +108,8 @@ if (typeof buildCharacterVisualData === 'function') {
   eq(uploadedModelVisualData.properties.size, 1, 'generic uploaded model properties retain the default size');
 }
 
-eq(CHARACTER_TEMPLATES.length, 60, 'templates count');
+eq(matchCharacterPrefab('teal dragon')?.id, 'skyDragon', 'teal dragon');
+eq(CHARACTER_TEMPLATES.length, 61, 'templates count');
 
 // The picker shows the same characters in a different order. Reordering the
 // matcher pool itself would change which prefab an ambiguous AI prompt wins,

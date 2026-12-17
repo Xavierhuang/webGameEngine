@@ -1,3 +1,5 @@
+import { CHARACTER_TEMPLATES } from '@/lib/prefabs/characters';
+import { buildCharacterVisual } from '@/lib/prefabs/characterPayload';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/mysql/server';
 import { resolveActor } from '@/lib/auth/actor';
@@ -120,8 +122,8 @@ export async function POST(request: NextRequest) {
       const locale = await getLocale();
       const defaultSceneName = translate(locale, 'editor.sceneTabs.defaultName');
       await connection.execute(
-        'INSERT INTO scenes (id, project_id, name, order_index) VALUES (?, ?, ?, ?)',
-        [sceneId, projectId, defaultSceneName, 0],
+        'INSERT INTO scenes (id, project_id, name, order_index, background_image_url) VALUES (?, ?, ?, ?, ?)',
+        [sceneId, projectId, defaultSceneName, 0, '/backdrops/blue-sky.svg'],
       );
       // Seed a first-run scene so a fresh project doesn't drop the kid on
       // an empty stage with nothing to click. A ground platform + a Hero
@@ -135,9 +137,7 @@ export async function POST(request: NextRequest) {
       const heroId = randomUUID();
       const heroName = translate(locale, 'seed.hero');
       const groundName = translate(locale, 'seed.ground');
-      // Platform: matches getObjectDefaults('platform') in the editor —
-      // plane, dark green, width/height 2000 (pixels in the editor's
-      // world-unit convention).
+      // The starter ground spans 20 world units along both horizontal axes.
       await connection.execute(
         `INSERT INTO game_objects (id, scene_id, type, name, position_x, position_y, position_z, color, properties)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -149,15 +149,13 @@ export async function POST(request: NextRequest) {
           0,
           0,
           0,
-          '#166534',
+          '#56ac68',
           JSON.stringify({ shape: 'plane', size: { width: 2000, height: 2000 } }),
         ],
       );
-      // Hero: uses the packaged hero.glb model so the seed looks like a
-      // real character, not a blue box. Matches the character-picker's
-      // "Hero" prefab (buildCharacterVisual output for id='hero') — same
-      // shape='model', model_url, characterType — so the interpreter and
-      // renderer treat it identically to a user-added Hero.
+      // Use the same measured scale and origin as the character picker.
+      const hero = CHARACTER_TEMPLATES.find((item) => item.id === 'hero');
+      if (!hero) throw new Error('Missing starter hero');
       await connection.execute(
         `INSERT INTO game_objects (id, scene_id, type, name, position_x, position_y, position_z, color, properties)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -170,12 +168,7 @@ export async function POST(request: NextRequest) {
           300,
           0,
           '#60A5FA',
-          JSON.stringify({
-            shape: 'model',
-            size: 1,
-            model_url: '/models/starters/hero.glb',
-            characterType: 'hero',
-          }),
+          JSON.stringify(buildCharacterVisual(hero).properties),
         ],
       );
       const [rows] = await connection.execute('SELECT * FROM projects WHERE id = ?', [projectId]);

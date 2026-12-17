@@ -35,7 +35,7 @@ import { SceneLights } from '@/components/three/SceneLights';
 import { ExtensionModel } from './ExternalModels';
 import { FollowerBubble } from './FollowerBubble';
 import { PenTrail } from './PenTrail';
-import { SkyStepsWorldPresentation, SkyStepsCameraPresentation } from './SkyStepsPresentation';
+import { SkyStepsWorldPresentation, SkyStepsCameraPresentation, SkyStepBase } from './SkyStepsPresentation';
 import {
   safeParseProperties,
   playerPositionForObject,
@@ -47,7 +47,7 @@ import { ParticleField, type ParticleController } from './ParticleField';
 import { ParticleEmitter } from '../three/ParticleEmitter';
 import { CameraDirector } from './CameraDirector';
 import type { PlatformSurface } from '../../lib/player/platformerWorld';
-import { advancePlatformerMotion, facingYawForMovement, requestPlatformerJump } from '../../lib/player/platformerMotion';
+import { advancePlatformerMotion, facingYawForMovement, modelForwardYaw, requestPlatformerJump } from '../../lib/player/platformerMotion';
 import { requiresDynamicPhysics } from '../../lib/player/physicsPolicy';
 import { hasSpaceJumpScript } from '../../lib/player/jumpHint';
 import { bubbleForVisibility } from '../../lib/player/objectPresentation';
@@ -100,13 +100,15 @@ interface GamePlayerProps {
    * Scratch has always shown the stage next to the blocks; this is that.
    */
   compact?: boolean;
+  /** A preview dialog supplies its own heading and navigation. */
+  embedded?: boolean;
   /** Present only for a private World Builder player session. */
   missionReporting?: { projectId: string; revision: number; snapshotId: string };
   /** Template identity selects modern authored 3D coordinates over legacy editor coordinates. */
   worldIdentity?: { templateId: string; templateVersion: number | string };
 }
 
-export default function GamePlayer({ project, compact = false, missionReporting, worldIdentity }: GamePlayerProps) {
+export default function GamePlayer({ project, compact = false, embedded = false, missionReporting, worldIdentity }: GamePlayerProps) {
   // Prime AudioManager eagerly so its user-gesture unlock listener is armed
   // before the first click in the play window. Without this the very first
   // click that fires `on_start` → play_sound races the AudioContext resume
@@ -167,6 +169,7 @@ export default function GamePlayer({ project, compact = false, missionReporting,
    * before it shows anything is the same friction this panel exists to remove.
    */
   const [showStartSplash, setShowStartSplash] = useState(!compact);
+  const [stopped, setStopped] = useState(false);
   /**
    * Bumping this remounts every scene object, which is exactly what "restart"
    * means here — fresh runtimes, fresh positions. Variables live on the world,
@@ -192,6 +195,7 @@ export default function GamePlayer({ project, compact = false, missionReporting,
   });
   const [collectedStarNames, setCollectedStarNames] = useState<string[]>([]);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
 
   const reportPlayerMotion = useCallback((next: { groundedPlatformName?: string; onRaisedPlatform: boolean }) => {
     setPlayerRuntime((previous) =>
@@ -297,7 +301,7 @@ export default function GamePlayer({ project, compact = false, missionReporting,
       const props = typeof o.properties === 'string' ? safeParse(o.properties) : o.properties;
       return Boolean(props?.autoplay_beat);
     });
-    if (!shouldRunBackgroundBeat({
+    if (stopped || !shouldRunBackgroundBeat({
       hasAutoplayBeat: Boolean(beatObject),
       showStartSplash,
       outcomeState: outcome.state,
@@ -319,7 +323,9 @@ export default function GamePlayer({ project, compact = false, missionReporting,
 
   const stopRun = () => {
     world.started = false;
+    setStopped(true);
     setAskPrompt(null);
+    for (const key of Object.keys(keys)) keys[key] = false;
     try { AudioManager.get().stopAllSfx(); } catch { /* noop */ }
   };
 
@@ -362,7 +368,9 @@ export default function GamePlayer({ project, compact = false, missionReporting,
   const starHudLabel = formatMessage(t('player.skySteps.stars'), {
     count: skyStepsPresentation.collectedStars,
   });
-  const skyStepsStatus = outcome.state === 'won'
+  const skyStepsStatus = outcome.state === 'lost'
+    ? (outcome.message || t('player.gameOver'))
+    : outcome.state === 'won'
     ? (outcome.message || t('player.skySteps.winStatus'))
     : `${starHudLabel}. ${t('player.skySteps.portalHint')}`;
   const shownStarEffectsRef = useRef(new Set<string>());
@@ -411,6 +419,9 @@ export default function GamePlayer({ project, compact = false, missionReporting,
 
   const restartRun = () => {
     // Clear cross-run state, then remount every object.
+    setShowStartSplash(false);
+    setStopped(false);
+    for (const key of Object.keys(keys)) keys[key] = false;
     world.vars.clearAll?.();
     world.resetOutcome();
     setOutcome({ state: 'playing', message: '' });
@@ -421,6 +432,7 @@ export default function GamePlayer({ project, compact = false, missionReporting,
     shownWinEffectRef.current = false;
     world.resetTimer(0);
     world.setAnswer('');
+    setAskDraft('');
     setAskPrompt(null);
     setSceneIndex(0);
     setRunNonce((n) => n + 1);
@@ -439,7 +451,7 @@ export default function GamePlayer({ project, compact = false, missionReporting,
   }, []);
 
   const toggleFullscreen = () => {
-    const el = stageRef.current;
+    const el = frameRef.current;
     if (!el) return;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else el.requestFullscreen?.().catch(() => {});
@@ -453,6 +465,10 @@ export default function GamePlayer({ project, compact = false, missionReporting,
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches('input, textarea, select'))) return;
+      if (world.started && !compact && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) {
+        if (!(e.key === ' ' && e.target instanceof HTMLButtonElement)) e.preventDefault();
+      }
       // OS key-repeat carries no new information.
       if (e.repeat) return;
       // Normalize key names
@@ -478,23 +494,30 @@ export default function GamePlayer({ project, compact = false, missionReporting,
       keyStateRef.current[keyName] = false;
     };
 
+    const releaseKeys = () => {
+      for (const key of Object.keys(keyStateRef.current)) keyStateRef.current[key] = false;
+      world.pointer.down = false;
+    };
+    window.addEventListener('blur', releaseKeys);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', releaseKeys);
     };
-  }, []);
+  }, [compact, world]);
 
   return (
     <ErrorBoundary>
       <div className={compact
         ? 'h-full w-full bg-slate-900 flex flex-col items-center justify-center gap-2 p-2'
+        : embedded ? 'mx-auto flex w-full max-w-[min(800px,88dvh)] flex-col items-center'
         : 'min-h-screen bg-gray-900 flex flex-col items-center justify-center gap-2 p-4'}>
         {/* The stage beside the blocks is small; a title and description would
             take more of it than the game. */}
-        {!compact && (
+        {!compact && !embedded && (
           <div className="mb-4 w-full max-w-[800px] text-white">
             {/* The player used to be a dead end: Play opened it full-page with
                 no nav and no way back, and popup-blocked school Chromebooks
@@ -514,14 +537,15 @@ export default function GamePlayer({ project, compact = false, missionReporting,
         )}
         {/* Responsive stage: keeps the 4:3 play area but shrinks to fit a
             tablet or phone instead of overflowing at a fixed 800x600. */}
+        <div ref={frameRef} className={`player-frame relative w-full ${compact ? 'max-w-[420px]' : 'max-w-[800px]'}`}>
         <div
           ref={stageRef}
           className={`relative w-full aspect-[4/3] overflow-hidden touch-none ${
-            compact ? 'max-w-[420px] rounded-md shadow-lg' : 'max-w-[800px] rounded-lg shadow-2xl'
+            compact ? 'rounded-md shadow-lg' : 'rounded-lg shadow-2xl'
           }`}
           style={{ backgroundColor: SCENE.DEFAULT_BACKGROUND_COLOR }}
         >
-          <FPSCounter position="top-right" />
+          {!embedded && !compact && <FPSCounter position="top-right" />}
           <VariableWatchers vars={vars} />
           <output
             data-testid="game-runtime-state"
@@ -532,7 +556,7 @@ export default function GamePlayer({ project, compact = false, missionReporting,
             data-on-raised-platform={String(playerRuntime.onRaisedPlatform)}
             data-collected-star-count={collectedStarNames.length}
             data-visible-star-names={visibleStarNames.join(' | ')}
-            data-outcome-state={outcome.state}
+            data-outcome-state={stopped ? 'stopped' : outcome.state}
             data-outcome-message={outcome.message}
           >
             {[playerRuntime.groundedPlatformName, ...collectedStarNames, outcome.message].filter(Boolean).join('. ')}
@@ -580,7 +604,6 @@ export default function GamePlayer({ project, compact = false, missionReporting,
             onMotion={(amount, direction) => worldRef.current?.setVideoMotion(amount, direction)}
             onError={(message) => logger.warn('[GamePlayer] camera:', message)}
           />
-          {!showStartSplash && <TouchControls onKeyChange={handleTouchKey} />}
 
           {/* The editor stage has Restart in its panel header but nothing
               could stop a `forever` loop short of remounting. */}
@@ -627,8 +650,8 @@ export default function GamePlayer({ project, compact = false, missionReporting,
 
           {/* On-screen message from `show ... for n secs`. */}
           {banner && outcome.state === 'playing' && (
-            <div className="pointer-events-none absolute inset-x-0 top-6 z-20 flex justify-center px-4">
-              <div className="rounded-2xl bg-slate-900/80 px-5 py-2.5 text-center text-lg font-bold text-white shadow-lg">
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 sm:bottom-auto sm:top-6 z-20 flex justify-center px-4">
+              <div className="rounded-2xl bg-slate-900/85 px-4 py-2 text-center text-sm sm:text-lg font-bold text-white shadow-lg">
                 {banner}
               </div>
             </div>
@@ -696,7 +719,13 @@ export default function GamePlayer({ project, compact = false, missionReporting,
               </button>
             </form>
           )}
-          {showStartSplash && (
+          {stopped && (
+            <button type="button" onClick={restartRun}
+              className="absolute inset-0 z-30 flex items-center justify-center bg-slate-900/75 text-lg font-bold text-white">
+              {t('player.restart')}
+            </button>
+          )}
+          {showStartSplash && !stopped && (
             <button
               type="button"
               onClick={() => {
@@ -781,13 +810,15 @@ export default function GamePlayer({ project, compact = false, missionReporting,
               worldRef.current?.getObjectPositionByName(name) ?? null
             }
           />
-          <Grid
-            args={[SCENE.GRID_SIZE, SCENE.GRID_SIZE]}
-            cellSize={SCENE.GRID_CELL_SIZE}
-            cellColor={SCENE.GRID_CELL_COLOR}
-            sectionColor={SCENE.GRID_SECTION_COLOR}
-            position={SCENE.GRID_POSITION}
-          />
+          {legacyGround && (
+            <Grid
+              args={[SCENE.GRID_SIZE, SCENE.GRID_SIZE]}
+              cellSize={SCENE.GRID_CELL_SIZE}
+              cellColor={SCENE.GRID_CELL_COLOR}
+              sectionColor={SCENE.GRID_SECTION_COLOR}
+              position={SCENE.GRID_POSITION}
+            />
+          )}
           {scene && (
             <GameScene
               key={`${(scene as any).id ?? sceneIndex}:${runNonce}`}
@@ -806,11 +837,15 @@ export default function GamePlayer({ project, compact = false, missionReporting,
             </Canvas>
           </ErrorBoundary>
         </div>
+          {!showStartSplash && !stopped && !askPrompt && outcome.state === 'playing' && (
+            <TouchControls onKeyChange={handleTouchKey} />
+          )}
+        </div>
 
         {/* Stage controls. Before this there was no way to stop or restart a
             running game — you had to reload the page. The editor stage has its
             own Restart in the panel header, so these would be a second copy. */}
-        <div className={`mt-4 items-center justify-center gap-2 ${compact ? 'hidden' : 'flex'}`}>
+        <div className={`mt-4 flex-wrap items-center justify-center gap-2 max-sm:[&>button]:px-2 max-sm:[&>button]:py-2.5 ${compact ? 'hidden' : 'flex'}`}>
           <button
             type="button"
             onClick={restartRun}
@@ -840,7 +875,7 @@ export default function GamePlayer({ project, compact = false, missionReporting,
           </button>
         </div>
 
-        <div className="mt-3 text-center text-sm text-white">
+        <div className={compact ? 'hidden' : 'mt-3 text-center text-sm text-white [@media(pointer:coarse)]:hidden'}>
           <p>{t('player.controls')}</p>
           {showSpaceJumpHint && <p className="text-gray-400">{t('player.jump')}</p>}
         </div>
@@ -865,6 +900,15 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, on
   const skyBlueColor = useRef(new THREE.Color(SCENE.DEFAULT_BACKGROUND_COLOR));
   const checkCount = useRef(0);
   const backdropTextureRef = useRef<THREE.Texture | null>(null);
+  // Only the player should drive the follow camera. A later NPC used to
+  // take it over every frame in the pet park and castle.
+  const leadCharacter = useMemo(() => {
+    const characters = scene.game_objects?.filter(o => o.type === 'character') ?? [];
+    return characters.find(o => {
+      const props = typeof o.properties === 'string' ? safeParseProperties(o.properties) : o.properties;
+      return props?.playerControlled === true;
+    }) ?? characters[0];
+  }, [scene.game_objects]);
   const characterPositionRef = useRef<THREE.Vector3 | null>(null);
   const characterVelocityRef = useRef({ x: 0, z: 0 });
   const landingBumpRef = useRef(0);
@@ -1082,7 +1126,7 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, on
       const targetPosition = SCRATCH_CAMERA_TARGET.copy(charPos).add(SCRATCH_FOLLOW_OFFSET);
 
       // Smooth camera movement
-      camera.position.lerp(targetPosition, delta * CAMERA.FOLLOW_LERP_SPEED);
+      camera.position.lerp(targetPosition, Math.min(1, delta * CAMERA.FOLLOW_LERP_SPEED));
       // Camera looks at character
       camera.lookAt(charPos);
     }
@@ -1101,7 +1145,7 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, on
           camera={camera}
           legacyGround={legacyGround}
           platformSurfaces={platformSurfaces}
-          onPositionUpdate={obj.type === 'character' ? (pos, motion) => {
+          onPositionUpdate={obj === leadCharacter ? (pos, motion) => {
             characterPositionRef.current = pos;
             characterVelocityRef.current = motion.horizontalVelocity;
             if (motion.landed) landingBumpRef.current = 1;
@@ -1145,6 +1189,7 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, on
       {skyStepsV2 && (
         <SkyStepsCameraPresentation
           camera={camera}
+          portalX={scene.game_objects?.find((object) => /sky portal/i.test(object.name))?.position_x ?? undefined}
           characterPositionRef={characterPositionRef}
           characterVelocityRef={characterVelocityRef}
           landingBumpRef={landingBumpRef}
@@ -1335,7 +1380,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
   const layerRef = useRef(0);
   /** Keeps the loaded texture so it isn't refetched every frame. */
   const textureCacheRef = useRef<{ url: string | null; texture: any }>({ url: null, texture: null });
-  const [bubble, setBubble] = useState<{ text: string; style: 'say' | 'think'; expiresAt: number | null } | null>(null);
+  const [bubble, renderBubble] = useState<{ text: string; style: 'say' | 'think'; expiresAt: number | null } | null>(null);
   // Costumes (Scratch analog) — refs feed the runtime callbacks (built once); state drives the appearance re-render.
   const costumesRef = useRef<Costume[]>([]);
   const costumeIndexRef = useRef(0);
@@ -1352,12 +1397,18 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
   });
   costumeIndexRef.current = costumeIndex;
   const bubbleRef = useRef(bubble);
-  bubbleRef.current = bubble;
+  // The runtime can replace a bubble on its expiry frame, before React
+  // commits. Keep the frame's expiry check in sync with each script change.
+  const setBubble = useCallback((next: typeof bubble) => {
+    bubbleRef.current = next;
+    renderBubble(next);
+  }, []);
 
   // Register in the shared world for broadcasts and touch/click sensing
   useEffect(() => {
     world.register(objectId, {
       name: object.name,
+      isClone: !!cloneId,
       getPosition: () =>
         meshRef.current
           ? { x: meshRef.current.position.x, y: meshRef.current.position.y, z: meshRef.current.position.z }
@@ -1376,7 +1427,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
     });
     return () => world.unregister(objectId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [world, objectId, object.name]);
+  }, [world, objectId, object.name, cloneId]);
 
   // Block interpreter context — stable across frames, reads everything through refs
   const ctxRef = useRef<RuntimeContext | null>(null);
@@ -1620,6 +1671,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
       // and drawn as a line following the object. ---
       penDown: (down) => {
         penStateRef.current.down = down;
+        if (!down) setPenStrokes(penStateRef.current.points.map(stroke => stroke.slice()));
         // Starting a new stroke shouldn't connect to where the pen was lifted.
         if (down) {
           const strokes = penStateRef.current.points;
@@ -1629,7 +1681,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
           if (strokes.length > 40) strokes.splice(0, strokes.length - 40);
         }
       },
-      penClear: () => { penStateRef.current.points = []; },
+      penClear: () => { penStateRef.current.points = []; setPenStrokes([]); },
       penSetColor: (hex) => { penStateRef.current.color = hex; },
       penSetSize: (size) => { penStateRef.current.size = Math.max(1, Math.min(50, size)); },
 
@@ -1734,6 +1786,9 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
     || (modelUrl ? 'model' : 'box');
   const isCharacter = object.type === 'character';
   const isPlayerControlled = isCharacter && properties.playerControlled === true;
+  const forwardYaw = modelForwardYaw(shape === 'model' ? modelUrl : undefined);
+  // Older worlds can use the lead car's keyboard controls without a player flag.
+  const faceMovement = isPlayerControlled || (isCharacter && !!onPositionUpdate && forwardYaw !== 0);
   const modelMetadata = resolveActiveModelMetadata({
     shape,
     baseModelUrl,
@@ -1776,9 +1831,9 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
   const blocksKey = JSON.stringify(logicBlocks);
   const runtime = useMemo(() => {
     if (logicBlocks.length === 0) return null;
-    return new ObjectRuntime(objectId, logicBlocks as LogicBlock[], world.vars, ctxRef.current!, world, { isClone: !!cloneId });
+    return new ObjectRuntime(objectId, logicBlocks as LogicBlock[], world.vars, ctxRef.current!, world, { isClone: !!cloneId, playerControlled: isPlayerControlled });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocksKey, objectId, world]);
+  }, [blocksKey, objectId, world, isPlayerControlled]);
 
   // Expose this object's scripts to world broadcasts
   useEffect(() => {
@@ -1861,7 +1916,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
       }
 
       // Fallback: Default keyboard controls if no logic blocks but is a character
-      if (!hasMovementLogic && isCharacter) {
+      if (world.started && !hasMovementLogic && isCharacter && onPositionUpdate) {
         // Horizontal movement (left/right)
         if (keys['arrowleft'] || keys['a']) {
           moveX = -moveSpeed * delta;
@@ -1896,11 +1951,12 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
       if (moveX !== 0 || moveZ !== 0) {
         meshRef.current.position.x += moveX;
         meshRef.current.position.z += moveZ;
-        if (isPlayerControlled) {
+        if (faceMovement) {
           movementFacingYawRef.current = facingYawForMovement(
             moveX,
             moveZ,
             movementFacingYawRef.current,
+            forwardYaw,
           );
         }
         // Clear horizontal velocity when moving (movement takes priority)
@@ -1932,6 +1988,14 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
       velocityRef.current.y = motion.velocity.y;
       isGroundedRef.current = motion.grounded;
       groundedSurfaceIdRef.current = motion.groundedSurfaceId;
+
+      // In a template there is no infinite ground plane. Once the lead
+      // character has fallen past every landing, offer Play again.
+      if (world.started && onPositionUpdate && !legacyGround && platformSurfaces.length > 0
+        && platformSurfaces.every(surface => motion.position.y < surface.topY - 6)) {
+        world.endGame('lost');
+        return;
+      }
 
       // Keep legacy queued script jumps: an on-start jump requested before
       // the first landing lifts off on the grounded frame, while direct
@@ -2020,7 +2084,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
       const animYaw = properties.animate ? state.clock.elapsedTime * 0.01 : 0;
       meshRef.current.rotation.set(
         base.x,
-        base.y + animYaw + (isPlayerControlled ? movementFacingYawRef.current : 0),
+        base.y + animYaw + (faceMovement ? movementFacingYawRef.current : 0),
         base.z,
       );
 
@@ -2088,10 +2152,10 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
           const moved =
             !last ||
             Math.abs(last[0] - p.x) > 0.02 ||
-            Math.abs(last[1] - p.y) > 0.02 ||
+            Math.abs(last[1] - (p.y + 0.035)) > 0.02 ||
             Math.abs(last[2] - p.z) > 0.02;
           if (moved) {
-            stroke.push([p.x, p.y, p.z]);
+            stroke.push([p.x, p.y + 0.035, p.z]);
             // Cap total points so a forever-loop can't grow this without bound.
             if (stroke.length > 2000) stroke.shift();
             penTickRef.current = (penTickRef.current + 1) % 6;
@@ -2126,6 +2190,8 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
     }
   });
 
+  const penTrail = penStrokes.length > 0 ? <PenTrail strokes={penStrokes} color={penStateRef.current.color} size={penStateRef.current.size} /> : null;
+
   // Render platforms/planes - MUST lay flat on the ground
   if (shape === 'particles') {
     // Placed effects just run — no blocks required. Same component the editor
@@ -2155,6 +2221,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
     // The inner mesh has rotation [-Math.PI/2, 0, 0] to lay flat
     return (
       <group position={platformPosition}>
+        {skyStepsV2 && <SkyStepBase width={scale[0]} depth={scale[1]} />}
         <mesh
           rotation={[RENDERING.DEFAULT_PLATFORM_ROTATION, 0, 0]}
           scale={scale}
@@ -2185,6 +2252,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
         <Sphere ref={meshRef} position={position} rotation={rotation} scale={scale[0]} onClick={() => world.notifyClicked(objectId)}>
           <meshStandardMaterial color={color} />
         </Sphere>
+        {penTrail}
         <FollowerBubble meshRef={meshRef} bubble={bubble} yOffset={scale[0] * 0.7 + 0.5} />
       </>
     );
@@ -2245,6 +2313,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
               onClick={(e) => { e.stopPropagation(); world.notifyClicked(objectId); }}
             />
           </group>
+          {penTrail}
           <FollowerBubble meshRef={meshRef as any} bubble={bubble} yOffset={scaleValue * 1.8 + 0.3} />
         </>
       );
@@ -2279,6 +2348,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
             />
           </Suspense>
         </group>
+        {penTrail}
         <FollowerBubble meshRef={meshRef} bubble={bubble} yOffset={scaleValue * 1.2 + 0.3} />
       </>
     );
@@ -2293,8 +2363,8 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
       <Box ref={meshRef} position={shouldHavePhysics ? [0, 0, 0] : position} rotation={rotation} scale={scale} onClick={() => world.notifyClicked(objectId)}>
         <meshStandardMaterial color={color} />
       </Box>
+      {penTrail}
       <FollowerBubble meshRef={meshRef} bubble={bubble} yOffset={scaleValue * 0.7 + 0.4} />
-      <PenTrail strokes={penStrokes} color={penStateRef.current.color} size={penStateRef.current.size} />
     </>
   );
 });

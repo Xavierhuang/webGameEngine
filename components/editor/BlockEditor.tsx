@@ -42,7 +42,7 @@ interface BlockEditorProps {
     revisionRef: { current: number };
     editingSessionId: string;
   };
-  onBlocksPersisted?: (objectId: string) => void;
+  onBlocksPersisted?: (objectId: string, blocks: ReturnType<typeof blocklyToLogic>) => void;
 }
 
 /** "My Blocks" flyout: one define block plus a caller per existing definition. */
@@ -174,11 +174,9 @@ export default function BlockEditor({ objectId, objectName, initialBlocks, objec
       toolbox: localizedToolbox(locale) as any,
       renderer: 'zelos', // Scratch-style notches
       trashcan: true,
+      grid: { spacing: 24, length: 2, colour: '#c5bbeb', snap: false },
       zoom: { controls: true, wheel: true, startScale: 0.8 },
-      // Scrollbars off: Blockly renders them at the left edge of its internal
-      // SVG viewport, which after our container sizing lands mid-panel as a
-      // stray grey vertical bar. Users still pan with drag/right-click.
-      move: { scrollbars: false, drag: true, wheel: false },
+      move: { scrollbars: true, drag: true, wheel: false },
     } as Blockly.BlocklyOptions);
     workspace.registerToolboxCategoryCallback('PROCEDURE', proceduresFlyout);
 
@@ -192,7 +190,16 @@ export default function BlockEditor({ objectId, objectName, initialBlocks, objec
     try {
       const blocks = normalizeDbBlocks(initialBlocks ?? []);
       if (blocks.length) {
-        Blockly.serialization.workspaces.load(logicToBlockly(blocks), workspace);
+        // The database stores script order but not the positions of stacks.
+        // Arrange them before editing starts. Loading isn't a user edit.
+        Blockly.Events.disable();
+        try {
+          Blockly.serialization.workspaces.load(logicToBlockly(blocks), workspace);
+          workspace.cleanUp();
+          workspace.clearUndo();
+        } finally {
+          Blockly.Events.enable();
+        }
       }
     } catch (e) {
       logger.warn('[BlockEditor] Failed to load existing blocks:', e);
@@ -224,17 +231,18 @@ export default function BlockEditor({ objectId, objectName, initialBlocks, objec
               body: JSON.stringify({ blocks }),
             });
         setStatus(res.ok ? 'saved' : 'error');
-        if (res.ok) onBlocksPersisted?.(objectId);
+        if (res.ok) onBlocksPersisted?.(objectId, blocks);
       } catch (e) {
         logger.warn('[BlockEditor] Save failed:', e);
         setStatus('error');
       }
     };
     const listener = (event: Blockly.Events.Abstract) => {
+      // Undo/redo replays are edits too, even with recordUndo disabled.
       if (event.isUiEvent) return;
       if (event.type === Blockly.Events.FINISHED_LOADING) return;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(save, 800);
+      timer = setTimeout(() => { timer = null; void save(); }, 800);
     };
     workspace.addChangeListener(listener);
 
@@ -379,11 +387,11 @@ export default function BlockEditor({ objectId, objectName, initialBlocks, objec
 
   return (
     <div className="flex flex-col h-full" data-tour-target="blockCanvas">
-      <div className="flex items-center justify-between px-3 py-2 bg-gray-800 border-b border-gray-700">
+      <div className="flex items-center justify-between ps-4 pe-12 py-2.5 bg-[#28204a] border-b border-violet-900">
         <span className="text-white text-sm font-medium">
           {t('editor.blocksFor')} <span className="text-blue-300">{objectName}</span>
         </span>
-        <span className="text-xs text-gray-400">
+        <span className="text-xs text-violet-100">
           {status === 'saving' ? t('editor.common.saving') : status === 'error' ? t('editor.blockEditor.saveFailed') : t('editor.blockEditor.saved')}
         </span>
       </div>

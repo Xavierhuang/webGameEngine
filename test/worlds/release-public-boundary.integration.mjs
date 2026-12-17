@@ -376,12 +376,16 @@ test('a report can pin the exact published release, and cannot pin any other', a
     if (request.startsWith('@/')) return originalLoadForReports(path.join(BUILD_ROOT, `${request.slice(2)}.js`), parent, isMain);
     return originalLoadForReports(request, parent, isMain);
   };
+  // The moderation logger resolves its database import lazily, during submission.
+  t.after(() => { Module._load = originalLoadForReports; });
   const { submitReport } = require(path.join(BUILD_ROOT, 'lib/safety/reportSubmission.server.js'));
-  Module._load = originalLoadForReports;
 
   const filed = await submitReport(reporter, {
     projectId: fixture.projectId, releaseId, reason: 'inappropriate', details: 'please look',
   });
+  const [events] = await pool.query(
+    'SELECT id FROM moderation_events WHERE user_id = ? AND content = ?', [reporter.profileId, 'please look']);
+  assert.equal(events.length, 1, 'the report details were logged for moderation');
   const [[stored]] = await pool.query(
     'SELECT reported_project_id, world_release_id FROM reports WHERE id = ?', [filed.id]);
   assert.equal(stored.world_release_id, releaseId, 'the report pins the exact release');

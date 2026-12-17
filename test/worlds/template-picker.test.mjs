@@ -100,6 +100,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
         'worlds.card.choose': 'Choose',
         'worlds.card.missions': '{count} missions',
         'worlds.card.preview': 'Preview',
+        'home.worlds.change': 'Change world',
         'common.close': 'Close preview',
         'worlds.field.title': 'World title',
         'worlds.field.titlePlaceholder': 'My amazing world',
@@ -224,6 +225,32 @@ assert.deepEqual(createRequestBody, {
 assert.equal(document.querySelector('input').value, 'My Sky Adventure', 'a network error keeps the title');
 assert.equal(document.querySelector('button[aria-label="Choose Sky Steps"]').getAttribute('aria-pressed'), 'true', 'a network error keeps the selected template');
 assert.equal(pushedTo, null, 'a failed create does not navigate away');
+
+await act(async () => {
+  root.render(React.createElement(WorldTemplatePicker, { key: 'direct', initialTemplate: 'platformer' }));
+});
+assert.equal(document.querySelector('h2').textContent, 'Sky Steps', 'a card link opens the selected world');
+assert.equal(document.querySelector('fieldset'), null, 'a direct choice skips the full catalog');
+const changeWorld = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Change world');
+await act(async () => {
+  const input = document.querySelector('input');
+  input.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'My next game');
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  changeWorld.click();
+});
+assert.equal(document.querySelector('button[aria-label="Choose Sky Steps"]').getAttribute('aria-pressed'), 'true');
+await act(async () => {
+  document.querySelector('button[aria-label="Choose Turbo Track"]').click();
+});
+assert.equal(document.querySelector('input').value, 'My next game', 'switching templates preserves the title');
+assert.equal(document.querySelector('button[aria-label="Choose Turbo Track"]').getAttribute('aria-pressed'), 'true');
+
+await act(async () => {
+  root.render(React.createElement(WorldTemplatePicker, { key: 'unknown', initialTemplate: 'removed' }));
+});
+assert.equal(document.querySelectorAll('button[aria-pressed]').length, 5, 'old bookmarks fall back to the active catalog');
+assert.equal(submit().disabled, true, 'a missing template is never auto-selected');
 await act(async () => {
   root.unmount();
 });

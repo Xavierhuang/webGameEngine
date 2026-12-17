@@ -6,6 +6,7 @@ const {
   JUMP_FORCE,
   advancePlatformerMotion,
   facingYawForMovement,
+  modelForwardYaw,
   requestPlatformerJump,
 } = require('../.build/lib/player/platformerMotion.js');
 
@@ -19,6 +20,21 @@ assert.equal(facingYawForMovement(1, 0, 0), Math.PI / 2, 'moving right faces rig
 assert.equal(facingYawForMovement(-1, 0, 0), -Math.PI / 2, 'moving left faces left');
 assert.equal(facingYawForMovement(0, -1, 0), Math.PI, 'moving forward faces forward');
 assert.equal(facingYawForMovement(0, 1, 0), 0, 'moving backward faces backward');
+
+// The starter car has headlights on +X and a spoiler on -X. Check where
+// its actual nose points after rotating around the world's Y axis.
+const carForward = modelForwardYaw('/models/starters/car.glb?v=2');
+assert.equal(carForward, Math.PI / 2);
+assert.equal(modelForwardYaw('/models/starters/hero.glb'), 0);
+assert.equal(modelForwardYaw('/uploads/car.glb'), 0);
+assert.equal(modelForwardYaw(), 0);
+for (const [dx, dz] of [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -1], [-1, 1], [1, 1], [-1, -1]]) {
+  const yaw = facingYawForMovement(dx, dz, 0, carForward);
+  const distance = Math.hypot(dx, dz);
+  assert.ok(Math.abs(Math.cos(yaw) - dx / distance) < 1e-8, 'car points along travel on X');
+  assert.ok(Math.abs(-Math.sin(yaw) - dz / distance) < 1e-8, 'car points along travel on Z');
+  assert.equal(facingYawForMovement(0, 0, yaw, carForward), yaw, 'releasing keys preserves car heading');
+}
 
 const raised = {
   id: 'raised',

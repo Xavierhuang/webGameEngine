@@ -3,10 +3,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { Canvas } from '@react-three/fiber';
-import { OrbitControls, Grid, useGLTF } from '@react-three/drei';
+import { OrbitControls, Grid } from '@react-three/drei';
 import { useRef } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Play, Save, Undo2, Redo2, Move3D, Maximize2, RotateCw, Share2, GraduationCap } from 'lucide-react';
+import { ArrowLeft, Play, Save, Undo2, Redo2, Move3D, Maximize2, RotateCw, Share2, GraduationCap, Boxes, Blocks, PanelRightOpen, PanelRightClose } from 'lucide-react';
 import { ShareDialog } from './ShareDialog';
 import { LogoMark } from '../common/AppNav';
 import Toolbar from './Toolbar';
@@ -22,10 +22,12 @@ import CollectibleSelector from './CollectibleSelector';
 import ObstacleSelector from './ObstacleSelector';
 import SoundSelector from './SoundSelector';
 import { ErrorBoundary } from '../common/ErrorBoundary';
-import { PICKER_CHARACTERS } from '../../lib/prefabs/characters';
+import { findBackdrop } from '../../lib/models/backdrops';
+import { usesLegacyWorldCoordinates } from '../../lib/player/templateCoordinatePolicy';
 import { useTranslator, useLocale } from '../common/LocaleProvider';
 import { LocaleSwitcher } from '../common/LocaleSwitcher';
 import { toast, Toaster } from '../common/Toast';
+import { duplicatePosition, placementFor } from '@/lib/editor/sceneCoordinates';
 import { normalizeDbBlocks } from '../../lib/blockly/serializer';
 import { buildCharacterVisual } from '../../lib/prefabs/characterPayload';
 import { listenForFocusShortcut } from '../../lib/editor/cameraFocus';
@@ -211,12 +213,16 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
     for (const id of ids) if (!observedObjectIds.current.has(id)) void reportMissionAction({ type: 'object_present', objectId: id });
     observedObjectIds.current = ids;
   }, [project?.scenes, reportMissionAction]);
+  const legacy = usesLegacyWorldCoordinates(worldBuilder);
+  const insertAt = legacy ? { x: 500, y: 300, z: 0 } : { x: 0, y: 0, z: 0 };
+  const [stageVisible, setStageVisible] = useState(true);
   const [currentScene, setCurrentScene] = useState<EditorScene | null>(null);
+  const backdrop = findBackdrop(currentScene?.background_image_url)?.url;
   const [selectedObject, setSelectedObject] = useState<GameObject | null>(null);
   const [editorMode, setEditorMode] = useState<'scene' | 'logic'>('scene');
   /** Bumping this remounts the stage, which is how Restart works there. */
   const [stageNonce, setStageNonce] = useState(0);
-  const [objectHistory, setObjectHistory] = useState<Array<{ id: string; objectId: string; action: string; payload: any; at: number }>>([]);
+  const [objectHistory, setObjectHistory] = useState<Array<{ id: string; objectId: string; action: string; at: number }>>([]);
   const [history, setHistory] = useState<{ past: EditorProject[]; future: EditorProject[] }>({ past: [], future: [] });
   const [showAIAssistant, setShowAIAssistant] = useState(false);
   const [showCharacterSelector, setShowCharacterSelector] = useState(false);
@@ -283,6 +289,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
     });
   };
   const [focusRequest, setFocusRequest] = useState(0);
+  const [blockVersion, setBlockVersion] = useState(0);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [showShareDialog, setShowShareDialog] = useState(false);
   const [showBackdropSelector, setShowBackdropSelector] = useState(false);
@@ -340,34 +347,6 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
     }
   }, []);
   const orbitRef = useRef<any>(null);
-
-  /**
-   * Warm the cache for the starters a child sees first — not all of them.
-   *
-   * This used to preload every starter GLB on mount. The comment said "~20";
-   * it was 39 by the time anyone checked, which is 2.6 MB pulled down before
-   * the child has clicked anything, on every single editor open. On school
-   * wifi or a tablet that is the difference between an editor that opens and
-   * one that hangs. It also scales exactly the wrong way: the library is the
-   * thing we want to grow, and at 300 starters this would be ~20 MB.
-   *
-   * The picker loads the rest on demand, which is what it already did for
-   * anything past the first screen anyway.
-   */
-  useEffect(() => {
-    const FIRST_SCREEN = 8;
-    let warmed = 0;
-    for (const c of PICKER_CHARACTERS) {
-      if (warmed >= FIRST_SCREEN) break;
-      const url = c.model_url;
-      if (!url) continue;
-      const ext = url.split('.').pop()?.toLowerCase();
-      if (ext === 'glb' || ext === 'gltf') {
-        useGLTF.preload(url);
-        warmed++;
-      }
-    }
-  }, []);
 
   // Commit helper: push current project to history, set next project, reset future
   const commitProject = (nextProject: any) => {
@@ -527,10 +506,10 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
       .finally(() => { historyBusyRef.current = false; });
   };
 
-  const logObjectAction = (objectId: string, action: string, payload: any) => {
+  const logObjectAction = (objectId: string, action: string) => {
     setObjectHistory((h) => [
-      ...h,
-      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, objectId, action, payload, at: Date.now() },
+      ...h.slice(-199),
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, objectId, action, at: Date.now() },
     ]);
   };
 
@@ -540,90 +519,64 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
     () => setFocusRequest((request) => request + 1),
   ), [editorMode]);
 
-  // Duplicate the currently-selected object. Reuses the same
-  // object.create shape as the toolbar / picker Add flows so the copy
-  // lands in the same code path (interpreter, renderer, delete). Nudge
-  // position +40 world units so the copy doesn't overlap the source
-  // and the kid can see they got a new object.
-  //
-  // Logic blocks are copied via a follow-up PUT to /logic-blocks with
-  // the source's rows repackaged as LogicBlock-shape entries — the
-  // shape the save handler already accepts after `Fix logic-block
-  // save`. Without this a duplicated Coin looks identical but has
-  // none of the collection behaviour, which is exactly the
-  // "why doesn't my copy work?" question we don't want to invite.
-  const duplicateSelected = useCallback(async () => {
-    if (!selectedObject?.id) return;
-    const sceneId = currentScene?.id || project?.scenes?.[0]?.id;
-    if (!sceneId) return;
-    const src = selectedObject;
-    const srcProps = typeof src.properties === 'string'
-      ? (() => { try { return JSON.parse(src.properties || '{}'); } catch { return {}; } })()
-      : (src.properties || {});
+  // Use the same copy path for the scene list, properties and keyboard.
+  const duplicateObject = useCallback(async (src: GameObject & { rotation?: number; mass?: number }) => {
+    const sceneId = currentScene?.id || project.scenes?.[0]?.id;
+    if (!sceneId || !src?.id) return;
     const newId = newObjectId();
-    const addedTo = objectIdsIn(sceneId);
-    const response = await commandServiceCall({
-      projectId,
-      editingSessionId: editingSessionIdRef.current,
-      revisionRef,
-      command: {
-        type: 'object.create',
-        objectId: newId,
-        sceneId,
-        name: `${src.name ?? ''} ${t('editor.properties.copySuffix')}`.trim(),
-        objectType: src.type,
-        properties: {
-          ...srcProps,
-          position: {
-            x: (src.position_x ?? 0) + 40,
-            y: src.position_y ?? 0,
-            z: (src.position_z ?? 0) + 40,
+    const srcProps = parseObjectProperties(src.properties);
+    try {
+      const response = await commandServiceCall({
+        projectId,
+        editingSessionId: editingSessionIdRef.current,
+        revisionRef,
+        command: {
+          type: 'object.create',
+          objectId: newId,
+          sceneId,
+          name: `${src.name ?? ''} ${t('editor.properties.copySuffix')}`.trim(),
+          objectType: src.type,
+          properties: {
+            ...srcProps,
+            position: duplicatePosition(src, legacy),
+            rotation: { x: 0, z: 0, ...srcProps.rotation, y: Number(src.rotation ?? src.rotation_y ?? srcProps.rotation?.y ?? 0) },
+            scale: { z: 1, ...srcProps.scale, x: Number(src.scale_x ?? 1), y: Number(src.scale_y ?? 1) },
+            ...(src.color ? { color: src.color } : {}),
+            ...(src.mass != null ? { mass: Number(src.mass) } : {}),
           },
         },
-      },
-    });
-    if (!response.ok) return;
-    // Copy the source's logic blocks onto the new object. Each source
-    // row already carries `block_type` + `block_data` (raw JSON with
-    // inputs/children); repackaging as LogicBlock shape means the save
-    // handler writes them straight without re-serialization.
-    const srcBlocks = Array.isArray(src.logic_blocks) ? src.logic_blocks : [];
-    if (srcBlocks.length > 0) {
-      const cloned = srcBlocks.map((row: any) => {
-        const data = typeof row.block_data === 'string'
-          ? (() => { try { return JSON.parse(row.block_data || '{}'); } catch { return {}; } })()
-          : (row.block_data || {});
-        return {
-          ...data,
-          block_type: row.block_type ?? data.block_type,
-          // Drop the source id — a fresh one gets assigned on insert.
-          id: undefined,
-        };
       });
-      try {
-        const { commandWrite } = await import('@/lib/editor/commandWrite');
-        await commandWrite({
+      if (!response.ok) throw new Error('Could not copy object');
+      const blocks = normalizeDbBlocks(src.logic_blocks ?? []);
+      if (blocks.length) {
+        const saved = await commandWrite({
           url: `/api/game-objects/${newId}/logic-blocks`,
           method: 'PUT',
-          body: { blocks: cloned },
+          body: { blocks: blocks.map(block => ({ ...block, id: undefined })) },
           revisionRef,
           editingSessionId: editingSessionIdRef.current,
           projectId,
         });
-      } catch (e) {
-        // Non-fatal: the duplicated object still exists visually; the
-        // kid can re-add blocks if the copy step failed. Logged for
-        // debugging but not surfaced — the primary duplicate worked.
-        console.warn('[GameEditor] Duplicate: block-copy step failed:', e);
+        if (!saved.ok) setSaveState('error');
       }
+      const refreshed = await fetch(`/api/projects/${projectId}`);
+      if (!refreshed.ok) throw new Error('Could not load copied object');
+      const { project: updated } = await refreshed.json();
+      commitProject(updated);
+      const scene = updated.scenes.find((item: Scene) => item.id === sceneId);
+      if (scene) {
+        setCurrentScene(scene);
+        setSelectedObject(scene.game_objects.find((item: GameObject) => item.id === newId) ?? null);
+      }
+    } catch (error) {
+      console.error('Failed to duplicate object:', error);
+      setSaveState('error');
     }
-    const projectResponse = await fetch(`/api/projects/${projectId}`);
-    if (projectResponse.ok) {
-      const { project: updatedProject } = await projectResponse.json();
-      commitProject(updatedProject);
-      selectNewObject(addedTo, updatedProject, sceneId);
-    }
-  }, [selectedObject, currentScene, project, projectId, t]);
+  }, [currentScene, project, projectId, t, legacy]);
+
+  const duplicateSelected = useCallback(() => {
+    if (selectedObject) void duplicateObject(selectedObject);
+  }, [selectedObject, duplicateObject]);
 
   // Keyboard shortcuts for undo/redo + duplicate
   useEffect(() => {
@@ -771,78 +724,6 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
       setSelectedObject(null);
     } catch (error) {
       console.error('Failed to delete scene:', error);
-    }
-  };
-
-  /**
-   * Duplicate a sprite, including its scripts — Scratch's right-click →
-   * duplicate. Offsets the copy slightly so it isn't hidden under the original.
-   */
-  const duplicateObject = async (source: any) => {
-    if (!currentScene || !source) return;
-    try {
-      // Coalesce the source object's row columns + JSON properties into a
-      // single properties bag for the command service, then offset the copy
-      // by (+40, 0, +40) so it isn't hidden under the original.
-      const sourceProps = (source.properties && typeof source.properties === 'object') ? source.properties : {};
-      const scaleX = Number(source.scale_x);
-      const scaleY = Number(source.scale_y);
-      const rotationY = Number(source.rotation);
-      const response = await commandServiceCall({
-        projectId,
-        editingSessionId: editingSessionIdRef.current,
-        revisionRef,
-        command: {
-          type: 'object.create',
-          objectId: newObjectId(),
-          sceneId: (currentScene as any).id,
-          name: `${source.name || 'Object'} copy`,
-          objectType: source.type,
-          properties: {
-            ...sourceProps,
-            position: {
-              x: (Number(source.position_x) || 0) + 40,
-              y: Number(source.position_y) || 0,
-              z: (Number(source.position_z) || 0) + 40,
-            },
-            ...(Number.isFinite(rotationY) ? { rotation: { x: 0, y: rotationY, z: 0 } } : {}),
-            ...(Number.isFinite(scaleX) && Number.isFinite(scaleY)
-              ? { scale: { x: scaleX, y: scaleY, z: 1 } }
-              : {}),
-            ...(source.color ? { color: source.color } : {}),
-            ...(source.mass != null && Number.isFinite(Number(source.mass))
-              ? { mass: Number(source.mass) }
-              : {}),
-          },
-        },
-      });
-      if (!response.ok) return;
-
-      // Copy the source's scripts onto the new object.
-      const refreshed = await fetch(`/api/projects/${projectId}`).then((r) => r.json());
-      const scene = refreshed?.project?.scenes?.find((s: any) => s.id === (currentScene as any).id);
-      const copy = [...(scene?.game_objects ?? [])]
-        .reverse()
-        .find((o: any) => o.name === `${source.name || 'Object'} copy`);
-
-      if (copy && Array.isArray(source.logic_blocks) && source.logic_blocks.length > 0) {
-        await commandWrite({
-          url: `/api/game-objects/${copy.id}/logic-blocks`,
-          method: 'PUT',
-          body: { blocks: source.logic_blocks },
-          revisionRef,
-          editingSessionId: editingSessionIdRef.current,
-        projectId,
-        });
-      }
-
-      if (refreshed?.project) {
-        commitProject(refreshed.project);
-        const updatedScene = refreshed.project.scenes?.find((s: any) => s.id === (currentScene as any).id);
-        if (updatedScene) setCurrentScene(updatedScene);
-      }
-    } catch (error) {
-      console.error('Failed to duplicate object:', error);
     }
   };
 
@@ -1007,14 +888,14 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
   };
 
   return (
-    <div className="h-screen flex flex-col bg-slate-50">
+    <div className="studio-body game-studio flex h-dvh flex-col overflow-hidden bg-violet-50" data-mode={editorMode} data-guided={showTutorials}>
       <Toaster />
       {/* Top Bar — sticky, mirrors the app nav style */}
-      <div className="bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-4">
+      <div className="studio-tools relative z-30 flex flex-wrap items-center justify-between gap-2 border-b border-violet-100 bg-white px-3 py-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/projects"
-            title="Back to My Games"
+            title={t('newProject.back')} aria-label={t('newProject.back')}
             className="inline-flex items-center gap-1.5 text-slate-600 hover:text-slate-900 px-2 py-1.5 rounded-md hover:bg-slate-100 transition"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -1024,21 +905,27 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
             <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider leading-none">
               {t('editor.editing')}
             </div>
-            <h1 className="text-base font-bold text-slate-900 truncate max-w-[280px]">
+            <h1 className="max-w-[13vw] truncate text-base font-black" title={project?.title}>
               {project?.title || 'My Game'}
             </h1>
           </div>
           {worldBuilder && <WorldDraftStatus templateTitle={worldBuilder.templateTitle} templateVersion={worldBuilder.templateVersion} revision={revisionRef.current} />}
           {/* Scene / Logic mode toggle */}
           <div
-            className="ml-4 flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 border border-slate-200"
+            className="flex items-center gap-1 rounded-xl bg-violet-50 p-1"
             data-tour-target="sceneLogicTabs"
           >
             <ModeButton active={editorMode === 'scene'} onClick={() => setEditorMode('scene')}>
-              {t('editor.scene')}
+              <Boxes size={16} />{t('editor.scene')}
             </ModeButton>
-            <ModeButton active={editorMode === 'logic'} onClick={() => setEditorMode('logic')}>
-              {t('editor.logic')}
+            <ModeButton active={editorMode === 'logic'} onClick={() => {
+              if (!selectedObject) {
+                const objects = currentScene?.game_objects ?? [];
+                setSelectedObject(objects.find((item) => item.type === 'character') ?? objects[0] ?? null);
+              }
+              setEditorMode('logic');
+            }}>
+              <Blocks size={16} />{t('editor.logic')}
             </ModeButton>
           </div>
         </div>
@@ -1054,51 +941,9 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
             </IconButton>
           </div>
 
-          {/* Transform mode — only visible while an object is selected in Scene mode */}
-          {selectedObject && editorMode === 'scene' && (
-            <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 border border-slate-200 ml-1">
-              <TransformButton
-                active={transformMode === 'translate'}
-                onClick={() => setTransformMode('translate')}
-                title="Move (W)"
-              >
-                <Move3D className="w-3.5 h-3.5" />
-                {t('editor.move')}
-              </TransformButton>
-              <TransformButton
-                active={transformMode === 'scale'}
-                onClick={() => setTransformMode('scale')}
-                title="Scale (E)"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                {t('editor.scale')}
-              </TransformButton>
-              <TransformButton
-                active={transformMode === 'rotate'}
-                onClick={() => setTransformMode('rotate')}
-                title="Rotate (R)"
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-                {t('editor.rotate')}
-              </TransformButton>
-              {/* Snap-on-drag toggle. Divider + magnet-ish glyph lives right
-                  after the transform-mode pills so a user who's already
-                  reaching for a mode button can see whether snap is on. */}
-              <span className="mx-1 h-4 w-px bg-slate-300" aria-hidden />
-              <TransformButton
-                active={snapEnabled}
-                onClick={() => setSnapEnabled((v) => !v)}
-                title={snapEnabled ? t('editor.transform.snapOn') : t('editor.transform.snapOff')}
-              >
-                <span aria-hidden className="text-xs">⊞</span>
-                {t('editor.transform.snap')}
-              </TransformButton>
-            </div>
-          )}
-
           {/* Language: the editor builds its own top bar, so the switcher in
               AppNav was unreachable from here and from the player. */}
-          <LocaleSwitcher current={locale} />
+          <LocaleSwitcher current={locale} compact />
 
           {/* Save + Play */}
           <button
@@ -1124,7 +969,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
           <button
             type="button"
             onClick={() => setShowTutorials((v) => !v)}
-            data-tour-target="tutorialsButton"
+            aria-pressed={showTutorials} data-tour-target="tutorialsButton"
             className={`inline-flex items-center gap-1.5 border text-sm font-semibold rounded-full px-4 py-1.5 transition ${
               showTutorials
                 ? 'border-amber-300 bg-amber-50 text-amber-800'
@@ -1153,10 +998,10 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
             type="button"
             onClick={handlePlayTest}
             data-tour-target="playButton"
-            className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-full px-4 py-1.5 shadow-sm transition"
+            className="inline-flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-black rounded-xl px-5 py-2.5 shadow-sm transition"
             title="Play game in new window"
           >
-            <Play className="w-3.5 h-3.5" />
+            <Play className="w-4 h-4" fill="currentColor" />
             {t('editor.play')}
           </button>
         </div>
@@ -1165,7 +1010,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
       {/* Main Editor Area */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left Sidebar - Toolbar */}
-        <div className="w-64 bg-white border-r border-slate-200 overflow-y-auto" data-tour-target="toolbar">
+        <div className="w-60 shrink-0 overflow-y-auto border-e border-violet-100 bg-white" data-tour-target="toolbar">
           <Toolbar
             onAddObject={async (type) => {
               // Add object to scene
@@ -1207,10 +1052,8 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                     name: nextObjectName(type),
                     objectType: type,
                     properties: {
-                      position: { x: 500, y: type === 'platform' ? 300 : 300, z: 0 },
-                      shape: defaults.shape,
-                      color: defaults.color,
-                      size: defaults.size,
+                      position: insertAt,
+                      ...defaults,
                     },
                   },
                 });
@@ -1259,7 +1102,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                   const scene = merged.scenes?.find((s: any) => s.id === (currentScene as any)?.id) || merged.scenes?.[0];
                   const added = scene?.game_objects?.slice().reverse().find((o: any) => o.name?.startsWith(type.charAt(0).toUpperCase() + type.slice(1)));
                   if (added?.id) {
-                    logObjectAction(added.id, 'add', { type, defaults });
+                    logObjectAction(added.id, 'add');
                   }
                 }
               } catch (err) {
@@ -1282,6 +1125,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
             currentBackdropUrl={(currentScene as any)?.background_image_url ?? null}
           />
           <ObjectsPanel
+            key={currentScene?.id}
             scene={currentScene}
             selectedObject={selectedObject}
             onSelect={setSelectedObject}
@@ -1292,12 +1136,55 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
         </div>
 
         {/* Center - Canvas/Editor */}
-        <div className="flex-1 relative">
+        <div className="relative min-w-0 flex-1">
           {editorMode === 'scene' ? (
             <ErrorBoundary
               fallback={<EditorErrorPanel title={t('editor.game.sceneError.title')} body={t('editor.game.sceneError.body')} />}
             >
-              <div className="w-full h-full editor-grid relative">
+              <div className="relative h-full w-full bg-cover bg-center" style={{
+                backgroundImage: backdrop ? 'url(' + backdrop + ')' : 'linear-gradient(#ade1ff, #e2f4ff 62%, #e4e8fc)',
+              }}>
+                {/* Transform mode — only visible while an object is selected in Scene mode */}
+                {selectedObject && editorMode === 'scene' && (
+                  <div className="absolute bottom-4 inset-x-2 z-10 mx-auto flex w-fit max-w-[95%] flex-wrap items-center justify-center gap-1 rounded-2xl border border-violet-100 bg-white p-1.5 shadow-lg">
+                    <TransformButton
+                      active={transformMode === 'translate'}
+                      onClick={() => setTransformMode('translate')}
+                      title="Move (W)"
+                    >
+                      <Move3D className="w-3.5 h-3.5" />
+                      {t('editor.move')}
+                    </TransformButton>
+                    <TransformButton
+                      active={transformMode === 'scale'}
+                      onClick={() => setTransformMode('scale')}
+                      title="Scale (E)"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      {t('editor.scale')}
+                    </TransformButton>
+                    <TransformButton
+                      active={transformMode === 'rotate'}
+                      onClick={() => setTransformMode('rotate')}
+                      title="Rotate (R)"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      {t('editor.rotate')}
+                    </TransformButton>
+                    {/* Snap-on-drag toggle. Divider + magnet-ish glyph lives right
+                        after the transform-mode pills so a user who's already
+                        reaching for a mode button can see whether snap is on. */}
+                    <span className="mx-1 h-4 w-px bg-slate-300" aria-hidden />
+                    <TransformButton
+                      active={snapEnabled}
+                      onClick={() => setSnapEnabled((v) => !v)}
+                      title={snapEnabled ? t('editor.transform.snapOn') : t('editor.transform.snapOff')}
+                    >
+                      <span aria-hidden className="text-xs">⊞</span>
+                      {t('editor.transform.snap')}
+                    </TransformButton>
+                  </div>
+                )}
                 {/* Floating lighting-preset picker — top-left of the canvas
                     so it doesn't compete with the transform toolbar (top)
                     or property panel (right). One click changes the scene
@@ -1333,16 +1220,20 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                     </button>
                   ))}
                 </div>
-                <Canvas camera={{ position: [0, 5, 10] }}>
+                <Canvas camera={{ position: legacy ? [5, 4, 7] : [7, 7, 14], fov: 48 }} dpr={[1, 1.5]}>
                 <SceneLights preset={lightingPreset} />
-                <OrbitControls ref={orbitRef} />
+                <OrbitControls ref={orbitRef} target={legacy ? [0, 0.6, 0] : [4, 0, 0]} makeDefault />
                 <Grid
                   args={[20, 20]}
                   cellSize={1}
-                  cellColor="#6B7280"
-                  sectionColor="#4B5563"
+                  position={[0, legacy ? 0.008 : -2.05, 0]}
+                  fadeDistance={32}
+                  cellColor={legacy ? "#88cc8e" : "#859cdb"}
+                  sectionColor={legacy ? "#8bd896" : "#697fbd"}
                 />
                 <SceneView
+                  legacy={legacy}
+                  skySteps={worldBuilder?.templateId === 'platformer' && worldBuilder.templateVersion >= 2}
                   scene={currentScene}
                   selectedObject={selectedObject}
                   focusRequest={focusRequest}
@@ -1421,9 +1312,9 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                               obj.id === id
                                 ? {
                                     ...obj,
-                                    position_x: Math.round(posPixels.x),
-                                    position_y: Math.round(posPixels.y),
-                                    position_z: Math.round(posPixels.z),
+                                    position_x: posPixels.x,
+                                    position_y: posPixels.y,
+                                    position_z: posPixels.z,
                                     properties: (() => {
                                       const currentProps = typeof obj.properties === 'string'
                                         ? JSON.parse(obj.properties || '{}')
@@ -1462,9 +1353,9 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                             obj.id === id
                               ? {
                                   ...obj,
-                                  position_x: Math.round(posPixels.x),
-                                  position_y: Math.round(posPixels.y),
-                                  position_z: Math.round(posPixels.z),
+                                  position_x: posPixels.x,
+                                  position_y: posPixels.y,
+                                  position_z: posPixels.z,
                                 }
                               : obj
                           ),
@@ -1478,9 +1369,9 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                         url: `/api/game-objects/${id}`,
                         method: 'PATCH',
                         body: {
-                          position_x: Math.round(posPixels.x),
-                          position_y: Math.round(posPixels.y),
-                          position_z: Math.round(posPixels.z),
+                          position_x: posPixels.x,
+                          position_y: posPixels.y,
+                          position_z: posPixels.z,
                           ...(sizePixels || rotationProperties
                             ? {
                                 properties: {
@@ -1522,7 +1413,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                             })),
                           };
                         });
-                        logObjectAction(id, sizePixels ? 'scale' : 'move', { position: posPixels, size: sizePixels });
+                        logObjectAction(id, sizePixels ? 'scale' : 'move');
                       } else if (response.status === 404) {
                         // Object no longer exists server-side; ignore gracefully
                         console.warn('Skipping position save; object not found (likely deleted).');
@@ -1539,11 +1430,18 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
             <ErrorBoundary
               fallback={<EditorErrorPanel title={t('editor.game.logicError.title')} body={t('editor.game.sceneError.body')} />}
             >
-              <div className="flex h-full min-h-0">
+              <div className="relative flex h-full min-h-0">
+                {!showTutorials && (
+                  <button type="button" aria-pressed={stageVisible} aria-label={t('editor.stage')}
+                    title={t('editor.stage')} className="absolute end-2 top-1.5 z-20 hidden rounded-lg bg-violet-100 p-1.5 text-violet-800 hover:bg-violet-200 lg:block"
+                    onClick={() => setStageVisible((open) => !open)}>
+                    {stageVisible ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+                  </button>
+                )}
                 <div className="min-w-0 flex-1">
                   {selectedObject ? (
                     <BlockEditor
-                      key={selectedObject.id}
+                      key={selectedObject.id + ":" + blockVersion}
                       objectId={selectedObject.id}
                       objectName={selectedObject.name}
                       initialBlocks={selectedObject.logic_blocks ?? []}
@@ -1558,7 +1456,16 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                         revisionRef,
                         editingSessionId: editingSessionIdRef.current,
                       }}
-                      onBlocksPersisted={(objectId) => void reportMissionAction({ type: 'block_present', objectId })}
+                      onBlocksPersisted={(objectId, blocks) => {
+                        // Restarting the stage should run the just-saved program.
+                        setProject((prev) => ({ ...prev, scenes: prev.scenes?.map((scene) => ({
+                          ...scene,
+                          game_objects: scene.game_objects?.map((obj) =>
+                            obj.id === objectId ? { ...obj, logic_blocks: blocks } : obj),
+                        })) }));
+                        setSelectedObject((prev) => prev?.id === objectId ? { ...prev, logic_blocks: blocks } : prev);
+                        void reportMissionAction({ type: 'block_present', objectId });
+                      }}
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-slate-50">
@@ -1586,11 +1493,11 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                   it. It also used to be the only thing on this tab, so an
                   empty selection replaced the stage with an apology.
                 */}
-                <div
+                {stageVisible && !showTutorials && <div
                   data-stage-panel
-                  className="hidden w-[360px] shrink-0 flex-col border-l border-slate-200 bg-slate-950 lg:flex xl:w-[460px]"
+                  className="hidden w-[31%] min-w-[270px] max-w-[450px] shrink-0 flex-col border-s border-slate-200 bg-slate-950 lg:flex"
                 >
-                  <div className="flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <div className="flex items-center justify-between ps-3 pe-12 py-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
                     <span>{t('editor.stage')}</span>
                     <button
                       type="button"
@@ -1610,18 +1517,17 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                       } : undefined}
                     />
                   </div>
-                </div>
+                </div>}
               </div>
             </ErrorBoundary>
           )}
         </div>
 
         {/* Right Sidebar - Properties */}
-        {/* Tutorials dock beside the properties panel so a child can follow a
-            step while looking at the thing the step is about. */}
-        {showTutorials && <TutorialPanel initialTutorialId={requestedTutorial} onClose={() => setShowTutorials(false)} />}
+        {/* One dock at a time keeps the stage usable on smaller laptops. */}
+        {showTutorials && <TutorialPanel profileId={project.owner_id} initialTutorialId={requestedTutorial} onClose={() => setShowTutorials(false)} />}
 
-        <div className={`${propertiesCollapsed ? 'w-8' : 'w-80'} bg-white border-l border-slate-200 overflow-y-auto relative transition-[width] duration-150`}>
+        {editorMode === 'scene' && !showTutorials && selectedObject && <div className={`${propertiesCollapsed ? 'w-8' : 'w-80'} bg-white border-l border-slate-200 overflow-y-auto relative transition-[width] duration-150`}>
           {/* Collapse/expand toggle. Sits pinned at the top-left of the
               panel; on collapsed layouts the panel is 32 px wide so the
               button IS the whole panel. */}
@@ -1688,7 +1594,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                       ),
                     };
                   });
-                  logObjectAction(selectedObject.id, 'update', updates);
+                  logObjectAction(selectedObject.id, 'update');
                 } else {
                   const data = await response.json().catch(() => null) as { error?: string; reason?: string } | null;
                   toast(data?.reason || t('editor.game.saveChangeFailed'));
@@ -1726,7 +1632,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                       })),
                     };
                   });
-                  logObjectAction(selectedObject.id, 'delete', { id: selectedObject.id, name: selectedObject.name });
+                  logObjectAction(selectedObject.id, 'delete');
                   setSelectedObject(null);
                   
                   // Update current scene
@@ -1746,7 +1652,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
           />
           </ErrorBoundary>
           )}
-        </div>
+        </div>}
       </div>
 
       {showBackdropSelector && (
@@ -1765,6 +1671,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
           initialModerationStatus={project?.moderation_status ?? 'pending'}
           isWorldBuilder={Boolean(worldBuilder)}
           projectRevision={revisionRef.current}
+          writeAdapter={{ projectId, revisionRef, editingSessionId: editingSessionIdRef.current }}
           onClose={() => setShowShareDialog(false)}
           onVisibilityChange={(visibility, moderationStatus) =>
             setProject((prev: any) =>
@@ -1808,24 +1715,20 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                 revisionRef.current = applied.revision;
               }
 
-              // Refresh project data
-              const projectResponse = await fetch(`/api/projects/${projectId}`);
-              if (projectResponse.ok) {
-                const { project: updatedProject } = await projectResponse.json();
-                commitProject(updatedProject);
-                
-                // Update current scene - find the scene that matches currentScene or use first scene
-                if (updatedProject.scenes && updatedProject.scenes.length > 0) {
-                  const matchingScene = currentScene 
-                    ? updatedProject.scenes.find((s: any) => s.id === currentScene.id)
-                    : null;
-                  setCurrentScene(matchingScene || updatedProject.scenes[0]);
-                  
-                  // Force re-render by updating the scene reference
-                  console.log('Updated scene with objects:', matchingScene || updatedProject.scenes[0]);
-                }
-              } else {
-                console.error('Failed to refresh project:', projectResponse.status);
+              // The write has succeeded. If the subsequent read fails, a
+              // retry must refresh the page instead of applying the edit twice.
+              const updatedProject = await fetch(`/api/projects/${projectId}`)
+                .then(async res => res.ok ? (await res.json()).project : null).catch(() => null);
+              if (!updatedProject) {
+                setSaveState('error');
+                return 'refresh' as const;
+              }
+              setBlockVersion(version => version + 1);
+              commitProject(updatedProject);
+              const scene = updatedProject.scenes?.find((s: Scene) => s.id === currentScene?.id) ?? updatedProject.scenes?.[0];
+              if (scene) {
+                const target = scene.game_objects.find((obj: GameObject) => obj.id === selectedObject?.id);
+                if (target) setSelectedObject(target);
               }
             } catch (error) {
               console.error('Error applying update:', error);
@@ -1862,7 +1765,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                 name: character.name,
                 objectType: 'character',
                 properties: {
-                  position: { x: 500, y: 300, z: 0 },
+                  position: placementFor(currentScene?.game_objects ?? [], legacy, 'character'),
                   // visual.properties already includes characterType, shape,
                   // color, size (+ model_url/thumbnail_url/model_bounds/
                   // model_origin_offset for 3D models) from the picker builder.
@@ -1909,8 +1812,9 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                 name: item.name,
                 objectType: 'collectible',
                 properties: {
-                  position: { x: 500, y: 300, z: 0 },
+                  position: placementFor(currentScene?.game_objects ?? [], legacy, 'collectible'),
                   shape: item.shape,
+                  model_url: item.model_url,
                   color: item.color,
                   size: item.size || 30,
                   collectibleType: item.id,
@@ -1954,8 +1858,9 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                 name: item.name,
                 objectType: 'obstacle',
                 properties: {
-                  position: { x: 500, y: 300, z: 0 },
+                  position: placementFor(currentScene?.game_objects ?? [], legacy, 'obstacle'),
                   shape: item.shape,
+                  model_url: item.model_url,
                   color: item.color,
                   size: item.size || 50,
                   obstacleType: item.id,
@@ -1999,7 +1904,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
                 name: item.name,
                 objectType: 'sound',
                 properties: {
-                  position: { x: 500, y: 300, z: 0 },
+                  position: insertAt,
                   shape: item.shape,
                   color: item.color,
                   size: item.size || 40,
@@ -2045,9 +1950,10 @@ function ModeButton({
   return (
     <button
       onClick={onClick}
-      className={`text-xs font-semibold rounded-md px-3 py-1.5 transition ${
+      aria-pressed={active}
+      className={`inline-flex items-center gap-2 text-sm font-extrabold rounded-lg px-3 py-2 transition ${
         active
-          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+          ? 'bg-violet-600 text-white shadow-sm'
           : 'text-slate-600 hover:text-slate-900'
       }`}
     >

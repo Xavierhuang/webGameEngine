@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     // retry with the same link.
     const hashed = await hashPassword(password);
     const outcome = await withTransaction(async (connection) => {
-      const consumed = await consumeResetToken(token);
+      const consumed = await consumeResetToken(token, connection);
       if (!consumed.ok) return { failure: consumed.reason as string };
       await connection.execute('UPDATE users SET password_hash = ? WHERE id = ?', [
         hashed,
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (error: any) {
-    console.error('Reset-password error:', error);
+    console.error('Password update failed', error?.code ?? 'unknown');
     return NextResponse.json({ error: 'Something went wrong. Please try again.' }, { status: 500 });
   }
 }

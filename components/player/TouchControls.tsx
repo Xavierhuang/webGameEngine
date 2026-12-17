@@ -81,7 +81,7 @@ export function TouchControls({ onKeyChange }: TouchControlsProps) {
     <button
       type="button"
       aria-label={label}
-      className={`pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-white/25 text-white backdrop-blur-sm transition active:bg-white/45 ${className}`}
+      className={`pointer-events-auto flex size-11 items-center justify-center rounded-xl bg-slate-700/85 text-white transition active:bg-violet-600 sm:size-14 ${className}`}
       onPointerDown={press(pad)}
       onPointerUp={release(pad)}
       onPointerCancel={release(pad)}
@@ -94,8 +94,8 @@ export function TouchControls({ onKeyChange }: TouchControlsProps) {
 
   return (
     // touch-none stops the browser scrolling/zooming the page while playing.
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex touch-none select-none items-end justify-between p-4">
-      <div className="grid grid-cols-3 grid-rows-3 gap-1.5">
+    <div dir="ltr" className="player-pad pointer-events-none absolute inset-x-0 bottom-0 z-20 flex touch-none select-none items-center justify-between p-4">
+      <div className="grid grid-cols-3 grid-rows-3 gap-1">
         <span />
         {padButton('up', t('player.touch.forward'), ChevronUp, '')}
         <span />
@@ -110,7 +110,7 @@ export function TouchControls({ onKeyChange }: TouchControlsProps) {
       <button
         type="button"
         aria-label={t('player.touch.jump')}
-        className="pointer-events-auto flex h-20 w-20 items-center justify-center rounded-full bg-white/25 text-base font-bold uppercase text-white backdrop-blur-sm transition active:bg-white/45"
+        className="pointer-events-auto flex size-[4.5rem] items-center justify-center rounded-full bg-violet-600 px-1 text-sm font-black uppercase text-white shadow-[0_4px_0_#4c1d95] transition active:translate-y-1 active:shadow-none sm:size-20"
         onPointerDown={press('jump')}
         onPointerUp={release('jump')}
         onPointerCancel={release('jump')}

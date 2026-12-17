@@ -1,3 +1,4 @@
+import { accountLink } from '@/lib/email/links';
 import { NextRequest, NextResponse } from 'next/server';
 import { rateLimit, clientKey, retryMessage } from '@/lib/safety/rateLimit';
 import { resolveActor } from '@/lib/auth/actor';
@@ -73,8 +74,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: outcome.reason, message: mapped.message }, { status: mapped.status });
     }
 
-    const origin = request.nextUrl.origin;
-    const consentUrl = `${origin}/parent/consent?token=${outcome.child.token}`;
+    const consentUrl = accountLink('/parent/consent', outcome.child.token, request.nextUrl.origin);
     const sent = await sendEmail({
       to: outcome.parentEmail,
       ...parentalConsentEmail({

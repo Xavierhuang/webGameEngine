@@ -376,6 +376,9 @@ function getInput(block: LogicBlock, name: string, env: EvalEnv, fallback: Value
   const input = block.inputs?.[name] ?? data.inputs?.[name];
   if (input !== undefined) return evalExpr(input, env);
   const v = data[name] ?? data.parameter?.[name];
+  // Some early example projects stored reporter expressions next to the
+  // block's scalar fields. Evaluate those just like current nested inputs.
+  if (v && typeof v === 'object' && typeof v.op === 'string') return evalExpr(v, env);
   return v === undefined ? fallback : (v as Value);
 }
 
@@ -416,6 +419,7 @@ function isKeyDown(keys: Record<string, boolean>, key: string): boolean {
 
 export interface WorldObjectHooks {
   name: string;
+  isClone?: boolean;
   getPosition(): { x: number; y: number; z: number };
   /** Optional rotation reader in degrees; used by expr_object_rotation_*. */
   getRotation?(): { x: number; y: number; z: number };
@@ -701,6 +705,9 @@ export class RuntimeWorld {
 
   register(id: string, hooks: WorldObjectHooks) {
     this.objects.set(id, hooks);
+    // A renderer can detach and reattach an existing clone (including
+    // React's development effect replay) without spawning it a second time.
+    if (hooks.isClone) this.activeClones.add(id);
     this.vars.registerObject(id, hooks.name);
     // First registration wins for a duplicated name, matching the previous
     // insertion-order scan.
@@ -918,7 +925,15 @@ export class RuntimeWorld {
       return false;
     }
     const target = this.findByName(targetName);
-    return target ? check(target[0], target[1]) : false;
+    if (target && check(target[0], target[1])) return true;
+    // A named collision can hit a visible clone while the original spawner
+    // stays hidden. Other name lookups still refer to the original object.
+    const name = normalizeName(targetName);
+    for (const id of this.activeClones) {
+      const clone = this.objects.get(id);
+      if (clone && normalizeName(clone.name) === name && check(id, clone)) return true;
+    }
+    return false;
   }
 }
 
@@ -1052,6 +1067,7 @@ interface ScriptState {
   handledClicks: number;
   /** Last sampled state for an on_key_press hat. */
   keyWasDown: boolean;
+  movementAlias?: string;
   /** Set by broadcasts; the script starts on its next step (with the real frame time). */
   pendingStart: boolean;
 }
@@ -1153,7 +1169,7 @@ export class ObjectRuntime {
     private vars: VariableStore,
     private ctx: RuntimeContext,
     private world?: RuntimeWorld,
-    private options?: { isClone?: boolean }
+    private options?: { isClone?: boolean; playerControlled?: boolean }
   ) {
     let current: ScriptState | null = null;
     const defineScripts: ScriptState[] = [];
@@ -1181,6 +1197,18 @@ export class ObjectRuntime {
       }
     }
     addLegacyFallbackIfNeeded(current);
+    // Give a starter's movement hats the alternate controls shown in the
+    // player. Preserve explicitly authored WASD stacks and fire only once
+    // when the touch pad supplies both keys.
+    if (options?.playerControlled) {
+      const aliases: Record<string, string> = { arrowup: 'w', arrowleft: 'a', arrowdown: 's', arrowright: 'd' };
+      const keyScripts = this.scripts.filter(s => s.hat?.block_type === 'on_key_press');
+      const keys = keyScripts.map(s => normalizeKeyName(String(getInput(s.hat!, 'key', this.env(0), ''))));
+      keyScripts.forEach((s, i) => {
+        const alias = aliases[keys[i]];
+        if (alias && !keys.includes(alias) && s.body[0]?.block_type === 'move') s.movementAlias = alias;
+      });
+    }
     for (const def of defineScripts) {
       const spec = definitionSpec(def.hat!);
       // Body: explicit children win; otherwise the flat blocks that followed the hat.
@@ -1220,9 +1248,15 @@ export class ObjectRuntime {
     return e;
   }
 
+  private frameTime = 0;
+
   step(delta: number, time: number) {
+    this.frameTime = time;
     this.frameDelta = delta;
     for (const script of this.scripts) {
+      // endGame stops current coroutines. A held key or an overlapping
+      // object must not start another script under the result screen.
+      if (this.world && this.world.gameOutcome().state !== 'playing') return;
       // Scripts start when their hat fires; once running they always finish
       // (releasing a key mid-script does not cancel it).
       if (!script.gen && (script.pendingStart || this.shouldStart(script))) {
@@ -1260,7 +1294,8 @@ export class ObjectRuntime {
         return !!this.options?.isClone && !script.startFired;
       case 'on_key_press': {
         const key = String(getInput(script.hat, 'key', this.env(0), ''));
-        const isDown = key !== '' && isKeyDown(this.ctx.getKeys(), key);
+        const keys = this.ctx.getKeys();
+        const isDown = (key !== '' && isKeyDown(keys, key)) || Boolean(script.movementAlias && keys[script.movementAlias]);
         const justPressed = isDown && !script.keyWasDown;
         script.keyWasDown = isDown;
         // Movement hats need to run every frame while held. A jump is an
@@ -1366,7 +1401,9 @@ export class ObjectRuntime {
   }
 
   private *runBlock(block: LogicBlock, time: number, script: ScriptState): BlockGen {
-    const env = this.env(time);
+    // Generators keep their start time across yields. Reporters in loops
+    // must see the current frame, including after waits.
+    const env = this.env(this.frameTime);
     try {
       switch (block.block_type) {
         case 'move': {
@@ -1435,7 +1472,7 @@ export class ObjectRuntime {
         }
         case 'repeat_until': {
           let guard = 0;
-          while (!toBool(getInput(block, 'condition', env, true))) {
+          while (!toBool(getInput(block, 'condition', this.env(this.frameTime), true))) {
             const kids = blockChildren(block);
             if (kids?.length) yield* this.runBlocks(kids, time, script);
             yield FRAME;
@@ -1451,7 +1488,7 @@ export class ObjectRuntime {
           }
         }
         case 'wait_until': {
-          while (!toBool(getInput(block, 'condition', env, false))) {
+          while (!toBool(getInput(block, 'condition', this.env(this.frameTime), false))) {
             yield FRAME;
           }
           return;
@@ -1819,7 +1856,7 @@ export class ObjectRuntime {
           );
           return;
       case 'reset_timer':
-          this.world?.resetTimer(time);
+          this.world?.resetTimer(this.frameTime);
           return;
 
         // --- Scene switching ---

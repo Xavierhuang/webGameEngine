@@ -88,7 +88,7 @@ export default function SceneTabs({
               ) : (
                 <div
                   className={`group flex items-center gap-1 rounded-lg px-2 py-1 text-sm transition ${
-                    active ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                    active ? 'bg-violet-100 font-bold text-violet-800' : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <button

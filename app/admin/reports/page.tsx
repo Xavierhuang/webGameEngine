@@ -1,10 +1,13 @@
+import { ArrowLeft, ShieldAlert } from 'lucide-react';
+import Link from 'next/link';
+import { groupRows } from '@/lib/projects/groupRows';
 import { query } from '@/lib/mysql/server';
 import { resolveCurrentActor } from '@/lib/auth/actor';
 import { requireAdmin } from '@/lib/auth/admin';
 import { AppNav } from '@/components/common/AppNav';
-import { PageBackdrop } from '@/components/common/PageBackdrop';
 import { ReportQueue } from '@/components/admin/ReportQueue';
 import WorldReleaseQueue, { type QueuedWorldRelease } from '@/components/admin/WorldReleaseQueue';
+import { listPendingPublicationUpdates } from '@/lib/publication/service';
 
 interface WorldReleaseRow {
   id: string;
@@ -23,7 +26,6 @@ interface WorldReleaseCheckRow {
   status: string;
   reason_code: string | null;
 }
-import { ShieldAlert } from 'lucide-react';
 
 /**
  * Admin moderation queue. Requires `profiles.role = 'admin'` — the role has
@@ -35,10 +37,9 @@ export default async function AdminReportsPage() {
 
   if (!profile) {
     return (
-      <div className="relative min-h-screen overflow-hidden bg-white">
+      <div className="studio-body studio-page">
         <AppNav />
-        <PageBackdrop />
-        <div className="relative mx-auto max-w-md px-6 pt-24 text-center">
+        <div className="studio-panel mx-auto mt-16 max-w-md p-8 text-center">
           <ShieldAlert className="mx-auto mb-3 h-8 w-8 text-slate-400" />
           <p className="font-bold text-slate-900">Moderators only</p>
           <p className="mt-1 text-sm text-slate-600">
@@ -73,6 +74,10 @@ export default async function AdminReportsPage() {
      LIMIT 50`
   );
 
+  // Updates to games that are already public: the previous version stays up
+  // until one of these is approved.
+  const updates = await listPendingPublicationUpdates().catch(() => []);
+
   // World releases awaiting a decision, plus the ones currently public so a
   // moderator can take one down from the same page. Only the release row's own
   // safe columns are selected — no creator account, consent record, or reviewer
@@ -95,6 +100,7 @@ export default async function AdminReportsPage() {
     worldReleases.map((release) => release.id),
   ).catch(() => []);
 
+  const checks = groupRows(releaseChecks, check => check.world_release_id);
   const queuedReleases: QueuedWorldRelease[] = worldReleases.map((release) => ({
     id: release.id,
     creatorLabel: release.creator_label,
@@ -104,8 +110,7 @@ export default async function AdminReportsPage() {
     sourceRevision: Number(release.project_revision),
     publicSlug: release.public_slug,
     status: release.status,
-    checks: releaseChecks
-      .filter((check) => check.world_release_id === release.id)
+    checks: (checks.get(release.id) ?? [])
       .map((check) => ({ name: check.check_type, status: check.status, reasonCode: check.reason_code })),
   }));
 
@@ -120,17 +125,28 @@ export default async function AdminReportsPage() {
   ).catch(() => []);
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-white">
+    <div className="studio-body studio-page">
       <AppNav signedInAs={profile.email} />
-      <PageBackdrop />
       <div className="relative mx-auto max-w-4xl px-6 pb-20 pt-10">
-        <h1 className="text-2xl font-black tracking-tight text-slate-900">Moderation</h1>
-        <p className="mt-1 text-slate-600">
-          {reports.length} open report{reports.length === 1 ? '' : 's'} ·{' '}
-          {pending.length} project{pending.length === 1 ? '' : 's'} awaiting review
-        </p>
+        <Link href="/admin" className="mb-4 inline-flex items-center gap-2 text-sm font-bold text-violet-700"><ArrowLeft size={16} /> Owner console</Link>
+        <h1 className="studio-heading">Moderation</h1>
+        <div className="mb-7 mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            ['Open reports', reports.length], ['New games', pending.length],
+            ['Game updates', updates.length], ['Worlds for review', queuedReleases.filter(release => release.status === 'review_pending').length],
+          ].map(([label, value]) => (
+            <div key={label} className="studio-panel p-4">
+              <div className="text-2xl font-black text-violet-700">{value}</div>
+              <div className="text-sm font-bold text-slate-600">{label}</div>
+            </div>
+          ))}
+        </div>
 
-        <ReportQueue reports={reports} pending={pending} />
+        <ReportQueue
+          reports={reports}
+          pending={pending}
+          updates={updates.map((u) => ({ snapshotId: u.snapshot_id, projectId: u.project_id, title: u.title, revision: Number(u.revision ?? 0), createdAt: new Date(u.created_at as string).toISOString() }))}
+        />
 
         <section className="mt-12">
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">

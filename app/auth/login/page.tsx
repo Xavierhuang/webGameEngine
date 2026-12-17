@@ -87,7 +87,7 @@ export default function LoginPage() {
         </Field>
 
         {error && (
-          <div className="rounded-lg bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
+          <div role="alert" className="rounded-lg bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
             {error}
           </div>
         )}
@@ -116,8 +116,9 @@ export default function LoginPage() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className="block text-sm font-semibold text-slate-800 mb-1.5">{label}</label>
-      {children}
+      <label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-800">{label}</span>
+        {children}
+      </label>
     </div>
   );
 }

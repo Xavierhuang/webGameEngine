@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Box, Circle, Star, User, Image, Copy, ChevronUp, ChevronDown } from 'lucide-react';
 import { useTranslator } from '../common/LocaleProvider';
 
@@ -26,14 +26,27 @@ const typeToIcon: Record<string, any> = {
 export default function ObjectsPanel({ scene, selectedObject, onSelect, onDuplicate, onReorder, missionPanel }: ObjectsPanelProps) {
   const t = useTranslator();
   const objects = scene?.game_objects || [];
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
   return (
-    <div className="p-4 border-t border-gray-200">
-      <h3 className="text-lg font-bold text-gray-800 mb-3">{t('editor.sceneObjects')}</h3>
+    <div className="border-t border-violet-100 p-3">
+      <h3 className="mb-3 flex items-center justify-between text-sm font-black">
+        {t('editor.sceneObjects')}
+        <span className="rounded-full bg-violet-50 px-2 text-xs text-violet-700">{objects.length}</span>
+      </h3>
+      {(objects.length >= 5 || search) && (
+        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+          className="studio-input mb-2 !p-2 text-sm" aria-label={t('editor.objectsPanel.search')} placeholder={t('editor.objectsPanel.search')} />
+      )}
+      {query && !objects.some((obj: {name:string;type:string}) => (obj.name + ' ' + obj.type).toLowerCase().includes(query)) && (
+        <button type="button" onClick={() => setSearch('')} className="mb-2 text-sm font-bold text-violet-700">{t('explore.clear')}</button>
+      )}
       {objects.length === 0 ? (
         <div className="text-gray-500 text-sm">{t('editor.noObjects')}</div>
       ) : (
         <ul className="space-y-2">
           {objects.map((obj: any, index: number) => {
+            if (query && !(obj.name + ' ' + obj.type).toLowerCase().includes(query)) return null;
             const Icon = typeToIcon[obj.type] || Box;
             const isSelected = selectedObject?.id === obj.id;
             return (
@@ -44,12 +57,12 @@ export default function ObjectsPanel({ scene, selectedObject, onSelect, onDuplic
                   }`}
                 >
                   <button
-                    onClick={() => onSelect(obj)}
-                    className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2"
+                    onClick={() => onSelect(obj)} aria-pressed={isSelected}
+                    className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2"
                   >
                     <Icon className="h-4 w-4 shrink-0 text-gray-600" />
                     <div className="min-w-0 flex-1 text-left">
-                      <div className="truncate text-sm font-medium text-gray-800">{obj.name || 'Object'}</div>
+                      <div className="truncate text-sm font-bold text-slate-800">{obj.name || 'Object'}</div>
                       <div className="text-xs text-gray-500">{obj.type}</div>
                     </div>
                   </button>
