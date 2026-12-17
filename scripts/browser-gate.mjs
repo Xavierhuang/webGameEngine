@@ -35,6 +35,8 @@ const SUITES = [
   // Access boundaries, in a real browser rather than by fetch.
   'test/visual/private-project.mjs',
   'test/visual/admin-console.mjs',
+  // Signup should show a delivery failure and let the player retry.
+  'test/visual/consent-delivery.mjs',
   // The creator surfaces smoke.js cannot reach without signing in.
   'test/visual/share-flow.mjs',
   // The reviewed publish path: share → queue → approve → play → edit →

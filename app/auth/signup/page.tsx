@@ -51,10 +51,8 @@ export default function SignUpPage() {
 
       if (data.success) {
         if (data.consentState === 'pending') {
-          // Route to the pending-approval page — it reads consent state
-          // from /api/auth/consent/status and offers a rate-limited
-          // resend. We never inline a consent URL on this page.
-          router.push('/auth/pending-approval');
+          // Pass only delivery status. The approval link stays in the parent's inbox.
+          router.push(data.parentEmailSent ? '/auth/pending-approval' : '/auth/pending-approval?mail=failed');
           return;
         }
         router.push('/projects?signup=success');

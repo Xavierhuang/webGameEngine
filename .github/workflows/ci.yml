@@ -5,9 +5,8 @@ name: CI
 # anywhere, ever type-checked or linted this project. A real type error sat in
 # the tree undetected as a result.
 #
-# Three jobs run in parallel rather than one serial job: static checks and the
-# pure-logic suites, the MySQL-backed gates, and the build + browser checks.
-# Each job needs its own MySQL service because GitHub Actions services are
+# The Linux jobs run in parallel with the macOS-only generator checks.
+# Each Linux job needs its own MySQL service because GitHub Actions services are
 # per-job; the migration step is repeated for the same reason. Wall time is
 # bounded by the slowest job instead of the sum of all of them.
 on:
@@ -22,6 +21,17 @@ env:
   MYSQL_PASSWORD: ''
 
 jobs:
+  metal:
+    name: Metal starter generator
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/all-gate.mjs --metal-only
+
   static:
     name: Type-check, lint, pure suites
     runs-on: ubuntu-latest
@@ -44,7 +54,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          # Node 20: the local build segfaults on Node 22 + @next/swc-darwin-arm64.
           node-version: '24'
           cache: 'npm'
       - name: Install dependencies

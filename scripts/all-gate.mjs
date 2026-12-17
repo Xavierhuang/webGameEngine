@@ -18,6 +18,13 @@
 import process from 'node:process';
 import { run, runGate } from './lib/test-gate.mjs';
 
+// These tests use lockf and the Swift/Metal SDK. CI runs them on a Mac.
+const metalSuites = ['test/tools/metal-starters-generate.test.js'];
+if (process.argv.includes('--metal-only')) {
+  await runGate('Metal starter generator', metalSuites);
+  process.exit(0);
+}
+
 const SUITES = [
   // The block interpreter and its serializer.
   'test/runtime/interpreter.test.js',
@@ -93,7 +100,7 @@ const SUITES = [
   'test/prefabs/characters.test.js',
   'test/prefabs/minion-assets.test.mjs',
   'test/prefabs/minion-materials.test.mjs',
-  'test/tools/metal-starters-generate.test.js',
+  ...(process.platform === 'darwin' ? metalSuites : []),
 ];
 
 // The dragon suites are their own aggregator (`test:dragon-all`); its members
