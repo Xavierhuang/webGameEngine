@@ -128,6 +128,25 @@ a child's project can reference a model on another host. `unsafe-eval` is only
 added in development for React Refresh. If nginx on the droplet also sets any
 of these, remove one copy — duplicated CSP headers intersect.
 
+Cloudflare Web Analytics is enabled for the parent domain. The Lingplay
+Nginx site appends [no-transform](https://developers.cloudflare.com/web-analytics/faq/)
+to HTML responses to prevent the automatic script injection. Keep the
+existing cache policy and CSP. On a replacement host, put this map at HTTP
+scope before the Lingplay server block.
+
+```nginx
+map $upstream_http_content_type $lingplay_no_transform {
+    default "";
+    ~*^text/html no-transform;
+}
+```
+
+Inside the existing `location /` that proxies `play.lingcode.dev`, add
+`add_header Cache-Control $lingplay_no_transform always;`. Validate with
+`nginx -t` before reloading. Check that private pages still have
+`private, no-store` and the model files retain `immutable`. The public
+browser smoke test checks for the injected script.
+
 ## Managed email
 
 Consent messages, password resets and outage alerts use the
@@ -136,6 +155,12 @@ Set LINGCODE_CLOUD_BACKEND_ID and LINGCODE_CLOUD_ANON_KEY for the Lingplay
 backend in the private server environment. Ensure the function is available on
 that backend and restart Lingplay. Without both settings, delivery stays off.
 The application has no direct mail vendor fallback.
+
+An invalid sender key in the Cloud function logs requires a repair at
+LingCode Cloud. The managed function uses the shared service credential.
+Keep that credential out of Lingplay. Check delivery through the function
+after the operator rotates the key. A healthy app database alone does
+not confirm email delivery.
 
 ## Optional Astra integration
 

@@ -33,27 +33,12 @@ const PAGES = [
 ];
 
 /**
- * Noise we deliberately tolerate: analytics/asset 404s that don't break the
- * app, and React's dev-only warnings. Anything else is a failure.
+ * Only tolerate optional browser assets and the React development notice.
  */
 const IGNORE = [
   /favicon/i,
   /manifest\.json/i,
   /Download the React DevTools/i,
-  // TEMPORARY. Cloudflare Web Analytics is enabled zone-wide on lingcode.dev
-  // and the edge injects this beacon into every HTML response. next.config.js
-  // allows `script-src 'self'`, so the browser blocks it and reports both a
-  // console violation and a failed request -- on all 12 pages at once, which
-  // rolled back an otherwise good deploy on 2026-09-03.
-  //
-  // Tolerating it is honest rather than a cover-up: the CSP still blocks the
-  // script, so it executes nothing and collects nothing here. This only stops
-  // the edge's own injection from being read as the site being broken.
-  //
-  // DELETE THIS once play.lingcode.dev is excluded from the Web Analytics
-  // hostname ruleset in the Cloudflare dashboard -- the beacon stops being
-  // injected and this line goes back to hiding a real class of CSP failure.
-  /static\.cloudflareinsights\.com/,
 ];
 
 function ignorable(text) {
@@ -123,6 +108,10 @@ function transient(text) {
       const status = response ? response.status() : 0;
       const body = ((await page.textContent('body')) || '').trim();
 
+      // Detect injection even if a future policy change lets the script run.
+      if (await page.locator('script[src^="https://static.cloudflareinsights.com/beacon.min.js"]').count()) {
+        problems.push('unexpected Cloudflare analytics script in Lingplay HTML');
+      }
       if (status >= 400) problems.push(`HTTP ${status}`);
       if (body.includes('Application error')) problems.push('rendered Next.js error boundary');
       if (body.length < 40) problems.push(`page is essentially empty (${body.length} chars)`);
