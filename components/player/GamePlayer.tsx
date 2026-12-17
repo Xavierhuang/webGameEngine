@@ -200,10 +200,18 @@ export default function GamePlayer({ project, compact = false, embedded = false,
     onRaisedPlatform: false,
   });
   const [collectedStarNames, setCollectedStarNames] = useState<string[]>([]);
+  const runtimeOutputRef = useRef<HTMLOutputElement>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
 
-  const reportPlayerMotion = useCallback((next: { groundedPlatformName?: string; onRaisedPlatform: boolean }) => {
+  const reportPlayerMotion = useCallback((next: { groundedPlatformName?: string; onRaisedPlatform: boolean }, x?: number) => {
+    // Keep whole-unit progress observable without re-rendering or announcing
+    // the player's position on every animation frame.
+    const output = runtimeOutputRef.current;
+    if (output && x !== undefined) {
+      const unit = String(Math.floor(x));
+      if (output.dataset.playerX !== unit) output.dataset.playerX = unit;
+    }
     setPlayerRuntime((previous) =>
       previous.groundedPlatformName === next.groundedPlatformName && previous.onRaisedPlatform === next.onRaisedPlatform
         ? previous
@@ -567,6 +575,7 @@ export default function GamePlayer({ project, compact = false, embedded = false,
           {!embedded && !compact && <FPSCounter position="top-right" />}
           <VariableWatchers vars={vars} />
           <output
+            ref={runtimeOutputRef}
             data-testid="game-runtime-state"
             className="sr-only"
             aria-live="polite"
@@ -928,7 +937,7 @@ const GameScene = memo(function GameScene({ scene, keys, jumpInput, world, legac
   theme?: string;
   race?: TurboRun;
   particles: React.RefObject<ParticleController | null>;
-  onPlayerMotion: (state: { groundedPlatformName?: string; onRaisedPlatform: boolean }) => void;
+  onPlayerMotion: (state: { groundedPlatformName?: string; onRaisedPlatform: boolean }, x?: number) => void;
   onStarVisibilityChange: (starName: string, visible: boolean) => void;
   reducedMotion: boolean;
   skyStepsV2: boolean;
@@ -1205,7 +1214,7 @@ const GameScene = memo(function GameScene({ scene, keys, jumpInput, world, legac
             onPlayerMotion({
               groundedPlatformName: groundedPlatform?.name,
               onRaisedPlatform: groundedPlatform?.type === 'platform' && !legacyGround,
-            });
+            }, skyStepsV2 ? pos.x : undefined);
           } : undefined}
           onVisibilityChange={reportObjectVisibility}
           reducedMotion={reducedMotion}

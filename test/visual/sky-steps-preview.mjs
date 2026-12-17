@@ -6,6 +6,7 @@
  */
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { jumpToSkyStep } from '../helpers/sky-steps.mjs';
 
 const baseUrl = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const browser = await chromium.launch({
@@ -42,12 +43,7 @@ try {
   for (const [index, name] of steps.entries()) {
     await page.keyboard.down('ArrowRight');
     try {
-      // The first jump begins at the centre of the island. Later jumps
-      // start where the player first touches the previous star.
-      await page.waitForTimeout(index === 0 ? 670 : 815);
-      await page.keyboard.down('Space');
-      await page.waitForTimeout(145);
-      await page.keyboard.up('Space');
+      await jumpToSkyStep(page, index + 1);
       await waitForState('groundedPlatformName', 'Sky Step ' + name);
       await waitForState('collectedStarCount', String(index + 1));
     } finally {

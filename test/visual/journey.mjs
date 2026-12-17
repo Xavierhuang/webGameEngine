@@ -13,6 +13,7 @@
  */
 
 import { assertLocalBaseUrl } from '../helpers/local-base-url.mjs';
+import { jumpToSkyStep } from '../helpers/sky-steps.mjs';
 import { cleanupSecurityFixturesForLocalTest, prepareJourneyAccounts } from '../helpers/local-test-database.mjs';
 import { chromium } from 'playwright';
 
@@ -217,8 +218,7 @@ await step('the template editor has the expected private draft graph', async () 
   const climb = async (name, count) => {
     await worldPage.keyboard.down('ArrowRight');
     try {
-      await worldPage.waitForTimeout(650);
-      await worldPage.keyboard.press('Space', { delay: 150 });
+      await jumpToSkyStep(worldPage, count);
       await waitForLanding('Sky Step ' + name);
       await worldPage.locator(`[data-testid="game-runtime-state"][data-collected-star-count="${count}"]`)
         .waitFor({ timeout: 8000 });
