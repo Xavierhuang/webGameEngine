@@ -52,7 +52,7 @@ function isBinaryGlb(file) {
  * Files whose exact vertex positions are a contract. The red dragon's
  * metadata pins accessor bounds to three decimals
  * (test/editor/model-render-contract.test.js) and even 16-bit quantization
- * moves them by 0.001, so it ships uncompressed at 141 KB.
+ * moves them by 0.001, so it ships uncompressed.
  */
 const EXCLUDE = new Set(['public/models/red-metal-dragon.glb']);
 

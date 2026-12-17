@@ -23,6 +23,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import assert from 'node:assert';
+import { previewMaterials } from '../../tools/models/preview-materials.mjs';
 
 /**
  * The rig the app actually ships, read from source rather than copied here.
@@ -70,7 +71,7 @@ const REPORTED_DIM = {
 const MODELS = ['starters', 'props'].flatMap(dir =>
   readdirSync('public/models/' + dir).filter(file => file.endsWith('.glb')).sort().map(file => dir + '/' + file)
 );
-MODELS.push('red-metal-dragon.glb');
+MODELS.push('red-metal-dragon.glb', 'minion/minion.glb');
 let failures = 0;
 const browser = await chromium.launch({
   ...(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {}),
@@ -81,8 +82,15 @@ try {
   const origin = 'http://probe.localhost';
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/repair.js') {
+      return route.fulfill({ contentType: 'text/javascript', body: previewMaterials });
+    }
+    if (url.pathname === '/models/minion/FBX/jeans_texture4807.jpg') {
+      return route.fulfill({ path: 'public' + url.pathname });
+    }
     const file = url.pathname.slice(1);
-    if (url.origin !== origin || !(file === 'test/visual/lighting-probe.html' ||
+    if (!(file === 'test/visual/lighting-probe.html' ||
         file.startsWith('node_modules/three/') || file.startsWith('public/models/'))) {
       return route.abort();
     }

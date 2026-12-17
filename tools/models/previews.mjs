@@ -2,10 +2,10 @@
  * WebGL context. No app, network access, project files or user content needed.
  */
 import { chromium } from 'playwright';
-import ts from 'typescript';
+import { previewMaterials } from './preview-materials.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
 const assets = path.join(root,'public/models');
@@ -14,9 +14,6 @@ for (const dir of ['starters','props']) {
   for (const file of (await readdir(path.join(assets,dir))).sort()) if(file.endsWith('.glb')) files.push(dir+'/'+file);
 }
 const url = 'http://models.localhost';
-const repair = ts.transpileModule(await readFile(path.join(root,'lib/models/minionMaterials.ts'),'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText;
 const browser=await chromium.launch({ headless:true, ...(process.env.CHROME_CHANNEL ? { channel:process.env.CHROME_CHANNEL } : {}),
   args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
 try {
@@ -26,7 +23,7 @@ try {
     if(req.origin!==url)return route.abort();
     const key=req.pathname.slice(1);
     if(!key) return route.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/three/build/three.module.js"}}</script><main></main>'});
-    if(key==='repair.js')return route.fulfill({contentType:'text/javascript',body:repair});
+    if(key==='repair.js')return route.fulfill({contentType:'text/javascript',body:previewMaterials});
     if(key.startsWith('three/'))return route.fulfill({path:path.join(root,'node_modules',key)});
     if(key.startsWith('models/'))return route.fulfill({path:path.join(root,'public',key)});
     return route.abort();
@@ -36,10 +33,15 @@ try {
     const T=await import('three');
     const { GLTFLoader }=await import('/three/examples/jsm/loaders/GLTFLoader.js');
     const { MeshoptDecoder }=await import('/three/examples/jsm/libs/meshopt_decoder.module.js');
-    const { repairMinionMaterials }=await import('/repair.js');
+    const { finishModel }=await import('/repair.js');
     const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});
-    renderer.setSize(256,256);
+    // Supersample small features such as whiskers, crown stones and rims.
+    renderer.setSize(512,512);
+    const cover=document.createElement('canvas');
+    cover.width=cover.height=256;
+    const ctx=cover.getContext('2d');
+    ctx.imageSmoothingQuality='high';
     document.body.appendChild(renderer.domElement);
     const scene=new T.Scene();
     const camera=new T.OrthographicCamera(-1,1,1,-1,.01,50);
@@ -55,11 +57,7 @@ try {
       const url='/models/'+file;
       const { scene:model }=await loader.loadAsync(url);
       const id=file.split('/').pop().split('.')[0];
-      if (repairMinionMaterials(model,url)) {
-        const map=await new T.TextureLoader().loadAsync('/models/minion/FBX/jeans_texture4807.jpg');
-        map.colorSpace=T.SRGBColorSpace;
-        model.traverse(obj=>{if(obj.material?.name==='lambert3')obj.material.map=map;});
-      }
+      await finishModel(model,url);
       const yaw=id==='butterfly'?-1.46:['car','train','airplane','boat','house','castle','chest','block'].includes(id)?-.57:
         ['fox','dinosaur','bear','cat','puppy','dog','unicorn','rabbit','panda','tiger','dragon','red-metal-dragon','turtle','fish','shark','snail','bee'].includes(id)?-.36:.218;
       const pitch=['airplane','turtle','spider','snake','car','train','boat','rock'].includes(id)?.421:.182;
@@ -72,7 +70,9 @@ try {
       rig.position.copy(bounds.getCenter(new T.Vector3())).multiplyScalar(-fit);
       if (renderer.getContext().isContextLost()) throw Error('lost before draw '+file);
       renderer.render(scene,camera);
-      const data=renderer.domElement.toDataURL('image/webp',.94);
+      ctx.clearRect(0,0,256,256);
+      ctx.drawImage(renderer.domElement,0,0,256,256);
+      const data=cover.toDataURL('image/webp',.94);
       if(data.length<750)throw Error('Empty thumbnail '+file+' '+JSON.stringify({bounds,fit,info:renderer.info.render,err:renderer.getContext().getError()}));
       output.push({file,data});
       rig.remove(model);

@@ -18,6 +18,8 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NodeIO } from '@gltf-transform/core';
+import { occlusion } from '../models/occlusion.mjs';
 
 // FBXLoader hands external images to ImageLoader, which wants a DOM element.
 globalThis.document = {
@@ -81,6 +83,40 @@ const SIMPLIFIED = OUT.replace(/\.glb$/, '.simplified.glb');
 const WELDED = OUT.replace(/\.glb$/, '.welded.glb');
 execFileSync(CLI, ['simplify', RAW, SIMPLIFIED, '--ratio', '0.25', '--error', '0.0005'], { stdio: 'inherit' });
 execFileSync(CLI, ['weld', SIMPLIFIED, WELDED], { stdio: 'inherit' });
+// Shade the supplied geometry after simplification. The material repair
+// multiplies these neutral vertex colors by the original palette and denim.
+const io = new NodeIO();
+const doc = await io.read(WELDED);
+const points = [], normals = [], triangles = [], parts = [];
+for (const node of doc.getRoot().listNodes()) {
+  const mesh = node.getMesh();
+  if (!mesh) continue;
+  const world = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+  const normalMatrix = new THREE.Matrix3().getNormalMatrix(world);
+  for (const part of mesh.listPrimitives()) {
+    const pos = part.getAttribute('POSITION');
+    const normal = part.getAttribute('NORMAL');
+    const offset = points.length / 3;
+    parts.push({ part, offset, count: pos.getCount() });
+    for (let i = 0; i < pos.getCount(); i++) {
+      points.push(...new THREE.Vector3(...pos.getElement(i, [])).applyMatrix4(world).toArray());
+      normals.push(...new THREE.Vector3(...normal.getElement(i, [])).applyNormalMatrix(normalMatrix).toArray());
+    }
+    for (const index of part.getIndices().getArray()) triangles.push(offset + index);
+  }
+}
+const ao = occlusion(points, normals, triangles);
+for (const { part, offset, count } of parts) {
+  const rgba = new Uint8Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const darkness = Math.min(1, ao[offset + i] * 1.45);
+    const level = Math.round(255 - 143 * darkness);
+    rgba.set([level, level, level + Math.round(22 * darkness), 255], i * 4);
+  }
+  part.setAttribute('COLOR_0', doc.createAccessor().setType('VEC4')
+    .setArray(rgba).setNormalized(true).setBuffer(part.getAttribute('POSITION').getBuffer()));
+}
+await io.write(WELDED, doc);
 execFileSync(CLI, ['meshopt', WELDED, OUT, '--level', 'medium', '--quantize-position', '16'], { stdio: 'inherit' });
 for (const tmp of [RAW, SIMPLIFIED, WELDED]) fs.rmSync(tmp, { force: true });
 console.log(`wrote ${path.relative(ROOT, OUT)} (${(fs.statSync(OUT).size / 1024).toFixed(0)}K)`);

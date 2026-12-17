@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * The Minion ships as a meshopt GLB (tools/minion/convert.mjs) at 0.8 MB,
+ * The Minion ships as a meshopt GLB (tools/minion/convert.mjs) at 0.9 MB,
  * down from a 6 MB FBX plus a 1.7 MB texture parsed in the browser. The FBX
  * stays in the repo as the source the converter reads.
  */
@@ -105,6 +105,7 @@ function createGoggleMaterial(original: THREE.Material): THREE.MeshStandardMater
   const textured = original as ColorMaterial;
   const repaired = new THREE.MeshStandardMaterial({
     color: COLORS.silver,
+    vertexColors: original.vertexColors,
     map: textured.map,
     side: original.side,
     transparent: original.transparent,

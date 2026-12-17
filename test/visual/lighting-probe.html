@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { finishModel } from '/repair.js';
 
 // The rig is supplied by the runner, which parses it out of
 // lib/constants/game.ts. It is deliberately NOT duplicated here: a hardcoded
@@ -59,6 +60,7 @@ window.probe = async (modelUrl, RIG, scale = 1) => {
   loader.setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(modelUrl);
   const model = gltf.scene;
+  await finishModel(model, modelUrl.replace(/^\/public\//, '/'));
   scene.add(model);
 
   // Frame it the way the editor now does.

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { occlusion } from './occlusion.mjs';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Document, NodeIO } from '@gltf-transform/core';
@@ -9,6 +10,7 @@ await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions([EXTMeshoptCompression])
   .registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
 const V = (...p) => new T.Vector3(...p);
+const byte = v => Math.round(Math.min(1,v)*255);
 const Y = [0, 1, 0];
 export const pi = Math.PI;
 export const sides = [-1, 1];
@@ -30,24 +32,26 @@ export function kit() {
   group('Base');
   function put(geometry, c, x, y, z, rotation = []) {
     geometry.deleteAttribute('uv');
-    if (!geometry.index) geometry = mergeVertices(geometry);
+    // UV seams and per-triangle cylinder cap centers can be shared once
+    // UVs are removed. Keep hard normal and painted color boundaries.
+    geometry = mergeVertices(geometry, 1e-6);
     const q = rotation.isQuaternion ? rotation :
       new T.Quaternion().setFromEuler(new T.Euler(...rotation));
     geometry.applyQuaternion(q).translate(x, y, z);
     joint.pieces.push({ geometry, color: new T.Color(c) });
   }
   // Ellipsoids take radii. Boxes and tubes take full lengths.
-  function ball(c,x,y,z,w,h=w,d=w,r=[],n=w<.09?10:w<.19?12:16) {
-    put(new T.SphereGeometry(1,n,Math.max(6, n*0.625|0)).scale(w,h,d), c,x,y,z,r);
+  function ball(c,x,y,z,w,h=w,d=w,r=[],n=w<.042?7:w<.096?9:w<.18?12:w<.32?16:22) {
+    put(new T.SphereGeometry(1,n,Math.max(4, n*0.625|0)).scale(w,h,d), c,x,y,z,r);
   }
   function box(c,x,y,z,w,h,d,bevel=0.05,r=[]) {
-    const g = bevel ? new RoundedBoxGeometry(w,h,d,1,Math.min(bevel,w*.49,h*.49,d*.49)) : new T.BoxGeometry(w,h,d);
+    const g = bevel ? new RoundedBoxGeometry(w,h,d,bevel>.065?2:1,Math.min(bevel,w*.49,h*.49,d*.49)) : new T.BoxGeometry(w,h,d);
     put(g,c,x,y,z,r);
   }
-  function cyl(c,x,y,z,top,bottom,h,r=[],n=20) {
+  function cyl(c,x,y,z,top,bottom,h,r=[],n=Math.max(top,bottom)<.08?12:Math.max(top,bottom)<.18?18:24) {
     put(new T.CylinderGeometry(top,bottom,h,n),c,x,y,z,r);
   }
-  function ring(c,x,y,z,r,t,rot=[],n=24) {
+  function ring(c,x,y,z,r,t,rot=[],n=r<.14?18:r<.24?24:32) {
     put(new T.TorusGeometry(r,t,8,n),c,x,y,z,rot);
   }
   function rod(c,a,b,r,end=r,n=12) {
@@ -70,12 +74,16 @@ export function kit() {
     flat(c,x,y,z,path,d,r*.072,rot);
   }
   function eye(x,y,z,r) {
-    ball(ink,x,y,z,r,r*1.21,r*.67,[],14);
-    ball('#ffffff',x-r*.3,y+r*.42,z+r*.55,r*.32,r*.32,r*.2,[],10);
-    ball('#86bafe',x+r*.27,y-r*.56,z+r*.5,r*.14,r*.14,r*.14,[],8);
+    // A dark limbal ring, blue lower iris and two catches stay legible
+    // when the player is only a few dozen pixels tall.
+    ball('#241633',x,y,z,r*1.09,r*1.28,r*.69,[],16);
+    ball('#5263ad',x,y-r*.24,z+r*.34,r*.88,r*.94,r*.44);
+    ball('#19142d',x,y+r*.11,z+r*.47,r*.86,r*1.01,r*.44);
+    ball('#ffffff',x-r*.34,y+r*.47,z+r*.81,r*.35,r*.36,r*.16);
+    ball('#c4faff',x+r*.36,y-r*.52,z+r*.768,r*.19,r*.18,r*.113);
   }
   function smile(x,y,z,w) {
-    line(ink,w*.16,[x-w,y,z],[x,y-w*.43,z+.008],[x+w,y,z]);
+    line(ink,w*.165,[x-w,y,z],[x,y-w*.43,z+.008],[x+w,y,z]);
   }
   function face(x,y,z,span,r,blush=true) {
     for (const s of sides) {
@@ -89,9 +97,11 @@ export function kit() {
     const doc=new Document();
     const scene=doc.createScene(id);
     const buffer=doc.createBuffer();
+    const polished = ['car','rocket','robot','train','airplane','astronaut','diver','knight',
+      'gem','ruby','orb','coin','ring','star','sparkle-ball','capsule','capsule-bumper'].includes(id);
     const materials=(metal ? ['Dragon Red Metal','Dark Horn','Dark Wing'] : ['Satin']).map((name,i)=>
-      doc.createMaterial(name).setMetallicFactor(metal ? [.22,.18,.09][i] : .025)
-        .setRoughnessFactor(metal ? [.34,.42,.51][i] : .55));
+      doc.createMaterial(name).setMetallicFactor(metal ? [.22,.18,.09][i] : polished ? .085 : .01)
+        .setRoughnessFactor(metal ? [.34,.42,.51][i] : polished ? .31 : .49));
     const aabb=new T.Box3();
     for(const {pieces} of groups.values()) for(const {geometry} of pieces)
       { geometry.computeBoundingBox(); aabb.union(geometry.boundingBox); }
@@ -99,6 +109,19 @@ export function kit() {
     const scale=target.getSize(V()).divide(aabb.getSize(V()));
     const project = v=>v.sub(aabb.min).multiply(scale).add(target.min);
     const attr = (type,data,norm=false) => doc.createAccessor().setBuffer(buffer).setType(type).setArray(data).setNormalized(norm);
+    // Bake in fitted space so even non-uniformly scaled models get round
+    // highlights and soft contact shadows between the separate parts.
+    const points=[], normals=[], triangles=[];
+    for (const {pieces} of groups.values()) for (const {geometry:g} of pieces) {
+      const offset=points.length/3;
+      for (let i=0;i<g.attributes.position.count;i++) {
+        points.push(...project(V().fromBufferAttribute(g.attributes.position,i)).toArray());
+        normals.push(...V().fromBufferAttribute(g.attributes.normal,i).divide(scale).normalize().toArray());
+      }
+      for (const i of g.index.array) triangles.push(i+offset);
+    }
+    const ao=occlusion(points,normals,triangles);
+    let vertex=0;
     const joints=new Map();
     for(const [name,{pivot,pieces}] of groups) {
       if(!pieces.length) continue;
@@ -108,19 +131,27 @@ export function kit() {
       for(const {geometry:g,color} of pieces) {
         const offset=pos.length/3;
         for(let i=0;i<g.attributes.position.count;i++) {
-          const p=project(V().fromBufferAttribute(g.attributes.position,i));
-          const n=V().fromBufferAttribute(g.attributes.normal,i).divide(scale).normalize();
+          const p=V().fromArray(points,vertex*3);
+          const n=V().fromArray(normals,vertex*3);
           const height=(p.y-target.min.y)/(target.max.y-target.min.y);
-          const shade=.87+.09*height+.095*n.y;
+          // Warm light on top, violet bounce underneath.
+          const cavity=Math.min(1,ao[vertex++]*1.42);
+          const shade=(.84+.16*height+.18*n.y)*(1-.65*cavity);
+          const bounce=Math.max(0,-n.y)*.042;
           pos.push(...p.sub(center).toArray());
           norm.push(...n.toArray());
-          for(const v of color.toArray()) rgb.push(Math.round(Math.min(1, v*shade)*255));
-          rgb.push(255);
+          const paint=g.attributes.color;
+          const tint=paint ? new T.Color().fromBufferAttribute(paint,i) : color;
+          rgb.push(byte(tint.r*shade+bounce*.25),byte(tint.g*shade*(1-.15*cavity)+bounce*.24),
+            byte(tint.b*(shade+.1*cavity)+bounce),255);
         }
         for(const i of g.index.array) index.push(i+offset);
       }
       const material=materials[metal ? name.startsWith('Horn')?1:name.startsWith('Wing')?2:0 : 0];
       if(pos.length/3>65535 || !pos.every(Number.isFinite) || !norm.every(Number.isFinite)) throw Error(id+' invalid geometry');
+      // Snap to a fine binary grid before lossless compression. Keep the
+      // dragon's raw accessor bounds and every joint's transform unchanged.
+      if (!metal) for (let i=0;i<pos.length;i++) pos[i]=Math.round(pos[i]*32768)/32768;
       const mesh=doc.createMesh(name).addPrimitive(doc.createPrimitive()
         .setAttribute('POSITION',attr('VEC3',new Float32Array(pos)))
         .setAttribute('NORMAL',attr('VEC3',new Float32Array(norm)))

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { getBounds, NodeIO } from '@gltf-transform/core';
-import { EXTMeshoptCompression } from '@gltf-transform/extensions';
+import { EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { obstacles, pickups } from '../../tools/models/objects.mjs';
+import { occlusion } from '../../tools/models/occlusion.mjs';
 import { STARTER_MODEL_METADATA } from '../.build/lib/prefabs/generatedStarterModels.js';
 import { listActiveWorldTemplates } from '../.build/lib/worlds/templates.js';
 import { buildCharacterVisual } from '../.build/lib/prefabs/characterPayload.js';
@@ -16,6 +17,33 @@ const dragon = '/models/red-metal-dragon.glb';
 const minion = '/models/minion/minion.glb';
 const propUrl = id => '/models/props/' + id + '.glb';
 const props = [...pickups, ...obstacles].map(propUrl);
+
+test('baked contact shading is reproducible, directional and independent of scene scale', () => {
+  // Two probes at the origin face opposite sides of a nearby square.
+  const points = [0,0,0, 0,0,0, -1,-1,.1, 1,-1,.1, 1,1,.1, -1,1,.1];
+  const normals = [0,0,1, 0,0,-1, 0,0,1, 0,0,1, 0,0,1, 0,0,1];
+  const indices = [2,3,4, 2,4,5];
+  const shadow = occlusion(points, normals, indices);
+  assert.ok(shadow[0] > .65);
+  assert.equal(shadow[1], 0);
+  assert.ok(shadow.every(x => x >= 0 && x <= 1));
+  assert.deepEqual(occlusion(points.map(v => v * 4), normals, indices), shadow);
+});
+
+test('the imported model keeps both its material slots and baked shading', async () => {
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions([EXTMeshoptCompression, KHRMeshQuantization])
+    .registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  const root = (await io.read('public' + minion)).getRoot();
+  const primitives = root.listMeshes().flatMap(mesh => mesh.listPrimitives());
+  for (const slot of ['lambert3', 'VRayMtl7', 'VRayMtl1']) {
+    const prim = primitives.find(p => p.getMaterial()?.getName() === slot);
+    assert.ok(prim, slot);
+    const paint = prim.getAttribute('COLOR_0');
+    assert.equal(paint.getCount(), prim.getAttribute('POSITION').getCount());
+    assert.ok(paint.getArray().some(v => v < 245), slot);
+  }
+});
 
 test('every shipped model has a picker entry and a rendered cover', async () => {
   const expected = [...starters.map(s => s.model_url), dragon, minion];
