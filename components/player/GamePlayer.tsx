@@ -132,6 +132,8 @@ export default function GamePlayer({ project, compact = false, embedded = false,
    */
   const keyStateRef = useRef<KeyState>({});
   const keys = keyStateRef.current;
+  // A quick tap can begin and end between two frames on slower phones.
+  const jumpInput = useRef({ held: false, pending: false });
   /** Blocks that failed this run; rendered as a small badge so a broken script is visible. */
   const [scriptErrors, setScriptErrors] = useState<ScriptError[]>([]);
   const [showScriptErrors, setShowScriptErrors] = useState(false);
@@ -329,6 +331,7 @@ export default function GamePlayer({ project, compact = false, embedded = false,
     world.started = false;
     setStopped(true);
     setAskPrompt(null);
+    jumpInput.current.held = jumpInput.current.pending = false;
     for (const key of Object.keys(keys)) keys[key] = false;
     try { AudioManager.get().stopAllSfx(); } catch { /* noop */ }
   };
@@ -431,6 +434,7 @@ export default function GamePlayer({ project, compact = false, embedded = false,
     // Clear cross-run state, then remount every object.
     setShowStartSplash(false);
     setStopped(false);
+    jumpInput.current.held = jumpInput.current.pending = false;
     for (const key of Object.keys(keys)) keys[key] = false;
     world.vars.clearAll?.();
     world.resetOutcome();
@@ -457,8 +461,12 @@ export default function GamePlayer({ project, compact = false, embedded = false,
    * handler above, so the runtime needs no notion of touch at all.
    */
   const handleTouchKey = useCallback((key: string, down: boolean) => {
+    if (key === ' ' && !legacyGround) {
+      jumpInput.current.held = down;
+      if (down && world.started) jumpInput.current.pending = true;
+    }
     keyStateRef.current[key] = down;
-  }, []);
+  }, [legacyGround, world]);
 
   const toggleFullscreen = () => {
     const el = frameRef.current;
@@ -489,7 +497,7 @@ export default function GamePlayer({ project, compact = false, embedded = false,
       else if (e.key === 'ArrowLeft') keyName = 'arrowleft';
       else if (e.key === 'ArrowRight') keyName = 'arrowright';
       else if (e.key === ' ') keyName = ' ';
-      keyStateRef.current[keyName] = true;
+      handleTouchKey(keyName, true);
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -501,10 +509,11 @@ export default function GamePlayer({ project, compact = false, embedded = false,
       else if (e.key === 'ArrowLeft') keyName = 'arrowleft';
       else if (e.key === 'ArrowRight') keyName = 'arrowright';
       else if (e.key === ' ') keyName = ' ';
-      keyStateRef.current[keyName] = false;
+      handleTouchKey(keyName, false);
     };
 
     const releaseKeys = () => {
+      jumpInput.current.held = jumpInput.current.pending = false;
       for (const key of Object.keys(keyStateRef.current)) keyStateRef.current[key] = false;
       world.pointer.down = false;
     };
@@ -517,7 +526,7 @@ export default function GamePlayer({ project, compact = false, embedded = false,
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', releaseKeys);
     };
-  }, [compact, world]);
+  }, [compact, world, handleTouchKey]);
 
   return (
     <ErrorBoundary>
@@ -846,6 +855,7 @@ export default function GamePlayer({ project, compact = false, embedded = false,
               key={`${(scene as any).id ?? sceneIndex}:${runNonce}`}
               scene={scene}
               keys={keys}
+              jumpInput={jumpInput}
               world={world}
               legacyGround={legacyGround}
               theme={theme}
@@ -909,9 +919,10 @@ export default function GamePlayer({ project, compact = false, embedded = false,
   );
 }
 
-const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, theme, race, particles, onPlayerMotion, onStarVisibilityChange, reducedMotion, skyStepsV2, skyStepsWon, collectedStarNames }: {
+const GameScene = memo(function GameScene({ scene, keys, jumpInput, world, legacyGround, theme, race, particles, onPlayerMotion, onStarVisibilityChange, reducedMotion, skyStepsV2, skyStepsWon, collectedStarNames }: {
   scene: { game_objects?: GameObject[]; background_color?: string; background_image_url?: string | null };
   keys: KeyState;
+  jumpInput: React.RefObject<{ held: boolean; pending: boolean }>;
   world: RuntimeWorld;
   legacyGround: boolean;
   theme?: string;
@@ -925,6 +936,11 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, th
   collectedStarNames: string[];
 }) {
   const { scene: threeScene, camera } = useThree();
+  useFrame(() => {
+    if (legacyGround) return;
+    keys[' '] = jumpInput.current.held || jumpInput.current.pending;
+    jumpInput.current.pending = false;
+  }, -1);
   const skyBlueColor = useRef(new THREE.Color(SCENE.DEFAULT_BACKGROUND_COLOR));
   const checkCount = useRef(0);
   const backdropTextureRef = useRef<THREE.Texture | null>(null);
@@ -1886,9 +1902,9 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
   // Physics simulation (simple gravity and movement)
   const hasInitializedPosition = useRef(false);
   useFrame((state, delta) => {
-    // A suspended tab or a shader compile must not skip the car over a star
-    // or cone. Bound one race step to less than the contact diameter.
-    if (race) delta = Math.min(delta, .1);
+    // A shader compile or a resumed tab can take more than a second.
+    // Bound travel to one unit per frame or less on the starter routes.
+    if (!legacyGround) delta = Math.min(delta, race ? .1 : .2);
     /*
      * Scripts must run even when this object has no mesh ref.
      *
@@ -2281,6 +2297,8 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
         >
           <planeGeometry args={[1, 1]} />
           <meshStandardMaterial
+            polygonOffset={!legacyGround}
+            polygonOffsetUnits={4 * (1 + platformSurfaces.findIndex(s => s.id === object.id))}
             color={skyStepsV2 ? '#2563eb' : color}
             emissive={skyStepsV2 ? '#1d4ed8' : '#000000'}
             emissiveIntensity={skyStepsV2 ? 0.16 : 0}

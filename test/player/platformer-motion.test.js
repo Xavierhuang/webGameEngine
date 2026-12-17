@@ -25,6 +25,9 @@ assert.equal(facingYawForMovement(0, 1, 0), 0, 'moving backward faces backward')
 // its actual nose points after rotating around the world's Y axis.
 const carForward = modelForwardYaw('/models/starters/car.glb?v=2');
 assert.equal(carForward, Math.PI / 2);
+assert.equal(modelForwardYaw('/models/starters/puppy.glb?v=toy-3'), carForward, 'front paws point along the track');
+assert.equal(modelForwardYaw('/models/red-metal-dragon.glb'), carForward);
+assert.equal(modelForwardYaw('/uploads/puppy.glb'), 0);
 assert.equal(modelForwardYaw('/models/starters/hero.glb'), 0);
 assert.equal(modelForwardYaw('/uploads/car.glb'), 0);
 assert.equal(modelForwardYaw(), 0);

@@ -10,9 +10,16 @@ import {
 export const GRAVITY = PHYSICS.GRAVITY;
 export const JUMP_FORCE = PHYSICS.JUMP_FORCE;
 
-/** Most starters face local +Z. The car's headlights are on local +X. */
+// The car's headlights and the four-legged models' front paws are on
+// local +X. Use the stride axis even when the animal looks at the camera.
+const SIDE_FACING_MODELS = new Set([
+  'car', 'cat', 'tiger', 'dog', 'puppy', 'fox', 'bear', 'panda', 'rabbit',
+  'unicorn', 'dinosaur', 'dragon', 'turtle',
+].map(id => '/models/starters/' + id + '.glb'));
+SIDE_FACING_MODELS.add('/models/red-metal-dragon.glb');
+
 export function modelForwardYaw(modelUrl?: string | null): number {
-  return modelUrl?.split(/[?#]/, 1)[0] === '/models/starters/car.glb' ? Math.PI / 2 : 0;
+  return SIDE_FACING_MODELS.has(modelUrl?.split(/[?#]/, 1)[0] ?? '') ? Math.PI / 2 : 0;
 }
 
 /** Keep the previous rotation at rest so releasing a key never turns the model. */
