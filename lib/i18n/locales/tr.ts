@@ -95,7 +95,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': 'Sola',
   'player.touch.right': 'Sağa',
   'player.touch.jump': 'Zıpla',
-  'player.win': 'Kazandın!', 'player.gameOver': 'Oyun bitti', 'player.playAgain': 'Tekrar oyna',
+  'player.win': 'Kazandın!', 'player.gameOver': 'Oyun bitti', 'player.checkpoint': 'Yıldızdan tekrar dene', 'player.playAgain': 'Tekrar oyna',
   'player.skySteps.stars': 'Yıldızlar {count}/3', 'player.skySteps.portalHint': 'Tüm yıldızları topla, sonra Gökyüzü Portalına ulaş.',
   'player.skySteps.win': 'Gökyüzü Portalına ulaştın!', 'player.skySteps.winStatus': 'Gökyüzündeki her basamağı tırmandın!',
   'editor.save': 'Kaydet', 'editor.saving': 'Kaydediliyor…', 'editor.saved': 'Kaydedildi',

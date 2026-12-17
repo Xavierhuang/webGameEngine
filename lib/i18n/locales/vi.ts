@@ -96,7 +96,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': 'Sang trái',
   'player.touch.right': 'Sang phải',
   'player.touch.jump': 'Nhảy',
-  'player.win': 'Bạn đã thắng!', 'player.gameOver': 'Trò chơi kết thúc', 'player.playAgain': 'Chơi lại',
+  'player.win': 'Bạn đã thắng!', 'player.gameOver': 'Trò chơi kết thúc', 'player.checkpoint': 'Thử lại từ ngôi sao', 'player.playAgain': 'Chơi lại',
   'player.skySteps.stars': 'Sao {count}/3', 'player.skySteps.portalHint': 'Hãy thu thập tất cả các ngôi sao rồi đến Cổng Trời.',
   'player.skySteps.win': 'Bạn đã đến Cổng Trời!', 'player.skySteps.winStatus': 'Bạn đã leo qua mọi bậc thang trên trời!',
   'editor.save': 'Lưu', 'editor.saving': 'Đang lưu…', 'editor.saved': 'Đã lưu',

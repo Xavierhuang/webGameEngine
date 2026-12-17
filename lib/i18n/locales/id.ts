@@ -135,7 +135,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': 'Ke kiri',
   'player.touch.right': 'Ke kanan',
   'player.touch.jump': 'Lompat',
-  'player.win': 'Kamu menang!', 'player.gameOver': 'Permainan selesai', 'player.playAgain': 'Main lagi',
+  'player.win': 'Kamu menang!', 'player.gameOver': 'Permainan selesai', 'player.checkpoint': 'Coba lagi dari bintang', 'player.playAgain': 'Main lagi',
   'player.skySteps.stars': 'Bintang {count}/3', 'player.skySteps.portalHint': 'Kumpulkan semua bintang, lalu capai Portal Langit.',
   'player.skySteps.win': 'Kamu mencapai Portal Langit!', 'player.skySteps.winStatus': 'Kamu menaiki setiap Anak Tangga Langit!',
   'editor.save': 'Simpan',

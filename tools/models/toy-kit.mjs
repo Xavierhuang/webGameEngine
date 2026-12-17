@@ -74,6 +74,7 @@ export function kit() {
     flat(c,x,y,z,path,d,r*.072,rot);
   }
   function eye(x,y,z,r) {
+    const start=joint.pieces.length;
     // A dark limbal ring, blue lower iris and two catches stay legible
     // when the player is only a few dozen pixels tall.
     ball('#241633',x,y,z,r*1.09,r*1.28,r*.69,[],16);
@@ -81,6 +82,7 @@ export function kit() {
     ball('#19142d',x,y+r*.11,z+r*.47,r*.86,r*1.01,r*.44);
     ball('#ffffff',x-r*.34,y+r*.47,z+r*.81,r*.35,r*.36,r*.16);
     ball('#c4faff',x+r*.36,y-r*.52,z+r*.768,r*.19,r*.18,r*.113);
+    for (const piece of joint.pieces.slice(start)) piece.blinkY=y;
   }
   function smile(x,y,z,w) {
     line(ink,w*.165,[x-w,y,z],[x,y-w*.43,z+.008],[x+w,y,z]);
@@ -126,12 +128,16 @@ export function kit() {
     for(const [name,{pivot,pieces}] of groups) {
       if(!pieces.length) continue;
       const pos=[], norm=[], rgb=[], index=[];
+      const blink=pieces.some(piece=>piece.blinkY!==undefined) ? [] : null;
       // The standalone dragon has a pre-existing raw accessor bounds contract.
       const center=metal ? V() : project(pivot.clone());
-      for(const {geometry:g,color} of pieces) {
+      for(const {geometry:g,color,blinkY} of pieces) {
         const offset=pos.length/3;
         for(let i=0;i<g.attributes.position.count;i++) {
           const p=V().fromArray(points,vertex*3);
+          // Collapse only the eye pieces around their own center line.
+          // Relative deltas preserve the character's bounds and joint origins.
+          if (blink) blink.push(0,blinkY===undefined ? 0 : (blinkY-g.attributes.position.getY(i))*scale.y*.92,0);
           const n=V().fromArray(normals,vertex*3);
           const height=(p.y-target.min.y)/(target.max.y-target.min.y);
           // Warm light on top, violet bounce underneath.
@@ -157,6 +163,11 @@ export function kit() {
         .setAttribute('NORMAL',attr('VEC3',new Float32Array(norm)))
         .setAttribute('COLOR_0',attr('VEC4',new Uint8Array(rgb),true))
         .setIndices(attr('SCALAR',new Uint16Array(index))).setMaterial(material));
+      if (blink) {
+        mesh.listPrimitives()[0].addTarget(doc.createPrimitiveTarget('LingplayBlink')
+          .setAttribute('POSITION',attr('VEC3',new Float32Array(blink))));
+        mesh.setWeights([0]);
+      }
       if (!metal) {
         scene.addChild(doc.createNode(name).setExtras({lingplayJoint:true}).setTranslation(center.toArray()).setMesh(mesh));
         continue;

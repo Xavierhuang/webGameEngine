@@ -96,7 +96,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': 'Naar links',
   'player.touch.right': 'Naar rechts',
   'player.touch.jump': 'Springen',
-  'player.win': 'Je hebt gewonnen!', 'player.gameOver': 'Spel afgelopen', 'player.playAgain': 'Speel opnieuw',
+  'player.win': 'Je hebt gewonnen!', 'player.gameOver': 'Spel afgelopen', 'player.checkpoint': 'Probeer opnieuw vanaf de ster', 'player.playAgain': 'Speel opnieuw',
   'player.skySteps.stars': 'Sterren {count}/3', 'player.skySteps.portalHint': 'Verzamel alle sterren en bereik daarna het Luchtportaal.',
   'player.skySteps.win': 'Je hebt het Luchtportaal bereikt!', 'player.skySteps.winStatus': 'Je hebt elke luchtstap beklommen!',
   'editor.save': 'Opslaan', 'editor.saving': 'Bezig met opslaan…', 'editor.saved': 'Opgeslagen',

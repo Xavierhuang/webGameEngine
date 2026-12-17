@@ -125,6 +125,24 @@ function envelope(command, { idempotencyKey, expectedRevision } = {}) {
   };
 }
 
+test('object moves persist across snapshots and single-axis changes preserve other coordinates', async t => {
+  if (!requireMysql(t)) return;
+  const { projectId, profileId } = await makeProject();
+  const objectId = randomUUID();
+  const sceneId = randomUUID();
+  const execute = (expectedRevision, command) => executeProjectCommand({
+    actor: actor(profileId), projectId, envelope: envelope(command, { expectedRevision }), pool,
+  });
+  await execute(0, { type: 'scene.create', sceneId, name: 'Road', backgroundImageUrl: '/backdrops/city.svg' });
+  await execute(1, { type: 'object.create', objectId, sceneId, objectType: 'character', name: 'Car' });
+  await execute(2, { type: 'object.update', objectId, properties: { position: { x: 12, y: -1, z: -2 } } });
+  await execute(3, { type: 'object.update', objectId, positionPatch: { x: 13.5 } });
+  const [[row]] = await pool.execute('SELECT position_x, position_y, position_z, properties FROM game_objects WHERE id = ?', [objectId]);
+  assert.deepEqual([row.position_x, row.position_y, row.position_z], [13.5, -1, -2]);
+  const properties = typeof row.properties === 'string' ? JSON.parse(row.properties) : row.properties;
+  assert.deepEqual(properties.position, { x: 13.5, y: -1, z: -2 });
+});
+
 test('scene.create increments revision by exactly one', async (t) => {
   if (!requireMysql(t)) return;
   const { projectId, profileId } = await makeProject();

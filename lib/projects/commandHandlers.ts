@@ -119,6 +119,9 @@ async function fetchObject(
       type: string;
       name: string;
       properties: unknown;
+      position_x: number;
+      position_y: number;
+      position_z: number;
       order_index: number;
       project_id: string;
     }
@@ -126,7 +129,7 @@ async function fetchObject(
 > {
   const [rows] = await connection.execute(
     `SELECT go.id, go.scene_id, go.type, go.name, go.properties, go.order_index,
-            s.project_id
+            go.position_x, go.position_y, go.position_z, s.project_id
        FROM game_objects go
        JOIN scenes s ON s.id = go.scene_id
       WHERE go.id = ?`,
@@ -138,6 +141,9 @@ async function fetchObject(
     type: string;
     name: string;
     properties: unknown;
+    position_x: number;
+    position_y: number;
+    position_z: number;
     order_index: number;
     project_id: string;
   }>;
@@ -493,15 +499,27 @@ async function handleObjectUpdate(
     values.push(command.name);
     inverseCommand.name = before.name;
   }
-  if (command.properties !== undefined) {
+  if (command.properties !== undefined || command.positionPatch !== undefined) {
     const beforeProps =
       typeof before.properties === 'string'
         ? (JSON.parse(before.properties) as Record<string, unknown>)
         : ((before.properties ?? {}) as Record<string, unknown>);
-    const merged = { ...beforeProps, ...command.properties };
+    // The player, snapshots and editor all read the position columns. Keep
+    // them in the same UPDATE as the JSON, including for undo and redo.
+    const previousPosition = {
+      x: Number(before.position_x), y: Number(before.position_y), z: Number(before.position_z),
+    };
+    const pos = command.positionPatch
+      ? { ...previousPosition, ...command.positionPatch }
+      : command.properties?.position;
+    if (pos) {
+      fields.push('position_x = ?', 'position_y = ?', 'position_z = ?');
+      values.push(pos.x, pos.y, pos.z);
+    }
+    const merged = { ...beforeProps, ...command.properties, ...(pos && { position: pos }) };
     fields.push('properties = ?');
     values.push(JSON.stringify(merged));
-    inverseCommand.properties = beforeProps as Extract<
+    inverseCommand.properties = { ...beforeProps, position: previousPosition } as Extract<
       ProjectCommand,
       { type: 'object.update' }
     >['properties'];

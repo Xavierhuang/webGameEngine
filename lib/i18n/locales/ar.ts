@@ -142,7 +142,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': 'لليسار',
   'player.touch.right': 'لليمين',
   'player.touch.jump': 'اقفز',
-  'player.win': 'لقد فزت!', 'player.gameOver': 'انتهت اللعبة', 'player.playAgain': 'العب مرة أخرى',
+  'player.win': 'لقد فزت!', 'player.gameOver': 'انتهت اللعبة', 'player.checkpoint': 'أعد المحاولة من النجمة', 'player.playAgain': 'العب مرة أخرى',
   'player.skySteps.stars': 'النجوم {count}/3', 'player.skySteps.portalHint': 'اجمع كل النجوم ثم وصل إلى بوابة السماء.',
   'player.skySteps.win': 'وصلت إلى بوابة السماء!', 'player.skySteps.winStatus': 'تسلقت كل درجات السماء!',
 

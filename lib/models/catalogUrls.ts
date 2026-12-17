@@ -1,6 +1,6 @@
 // /models is immutable in production. Version only the network requests,
 // keeping model identifiers in saved projects and uploads unchanged.
-const revision = 'toy-2';
+const revision = 'toy-3';
 const catalog = /^\/models\/(?:(?:starters|props)\/[a-z-]+|red-metal-dragon|minion\/minion)\.glb$/;
 
 export function catalogModelUrl(url: string) {

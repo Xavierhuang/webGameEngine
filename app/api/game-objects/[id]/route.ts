@@ -62,15 +62,21 @@ export async function PATCH(
     const properties: Record<string, any> = {};
 
     if (typeof updates.name === 'string') command.name = updates.name;
+    // Legacy visual updates frequently contain stale copies of position.
+    // Only the explicit position fields represent a move on this route.
+    if (updates.properties && typeof updates.properties === 'object') {
+      Object.assign(properties, updates.properties);
+      delete properties.position;
+    }
     if (
       typeof updates.position_x === 'number' ||
       typeof updates.position_y === 'number' ||
       typeof updates.position_z === 'number'
     ) {
-      properties.position = {
-        x: Number(updates.position_x ?? 0),
-        y: Number(updates.position_y ?? 0),
-        z: Number(updates.position_z ?? 0),
+      command.positionPatch = {
+        ...(typeof updates.position_x === 'number' && { x: updates.position_x }),
+        ...(typeof updates.position_y === 'number' && { y: updates.position_y }),
+        ...(typeof updates.position_z === 'number' && { z: updates.position_z }),
       };
     }
     if (typeof updates.scale_x === 'number' || typeof updates.scale_y === 'number') {
@@ -82,16 +88,10 @@ export async function PATCH(
     }
     if (typeof updates.color === 'string') properties.color = updates.color;
     if (typeof updates.mass === 'number') properties.mass = updates.mass;
-    // The legacy shape column was implicit — the client sent `shape` inside
-    // `properties`. Pass any structured `properties` object through as-is
-    // so the handler receives the same tree.
-    if (updates.properties && typeof updates.properties === 'object') {
-      Object.assign(properties, updates.properties);
-    }
 
     if (Object.keys(properties).length > 0) command.properties = properties;
 
-    if (command.name === undefined && command.properties === undefined) {
+    if (command.name === undefined && command.properties === undefined && !command.positionPatch) {
       return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 });
     }
 

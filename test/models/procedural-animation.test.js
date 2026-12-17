@@ -1,4 +1,5 @@
 const {
+  blinkWeight,
   classifyPart,
   partTransform,
   isAnimating,
@@ -12,6 +13,10 @@ function eq(actual, expected, label) {
   else console.log(`ok   ${label}`);
 }
 function ok(cond, label) { eq(Boolean(cond), true, label); }
+
+eq(blinkWeight(.07, 0), 1, 'eyes reach the closed pose');
+eq(blinkWeight(.2, 0), 0, 'eyes reopen between blinks');
+eq(blinkWeight(.07, 1), 0, 'adjacent characters blink independently');
 
 // --- the actual node names in the shipped starter GLBs ---------------------
 eq(classifyPart('ArmLeft'), 'armLeft', 'ArmLeft');

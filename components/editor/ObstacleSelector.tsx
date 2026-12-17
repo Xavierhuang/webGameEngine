@@ -13,14 +13,14 @@ interface ObstacleSelectorProps {
   onSelect: (obstacle: any) => void;
 }
 
-const BASIC_OBSTACLES = [
+export const BASIC_OBSTACLES = [
   { id: 'block', name: 'Block', color: '#EF4444', size: 60, description: 'Solid impassable cube' },
   { id: 'pillar', name: 'Pillar', color: '#6B7280', size: 70, description: 'Tall stone pillar' },
   { id: 'boulder', name: 'Boulder', color: '#9CA3AF', size: 55, description: 'Rolling boulder' },
   { id: 'pyramid', name: 'Pyramid', color: '#D97706', size: 60, description: 'Sharp pyramid' },
 ];
 
-const HAZARD_OBSTACLES = [
+export const HAZARD_OBSTACLES = [
   { id: 'road-cone', name: 'Road Cone', color: '#FF631F', size: 65, description: 'Striped traffic cone' },
   { id: 'cloud', name: 'Cloud', color: '#D1EAFF', size: 85, description: 'Puffy cloud' },
   { id: 'cone-spike', name: 'Spike', color: '#374151', size: 60, description: 'Pointy spike' },

@@ -96,7 +96,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': 'W lewo',
   'player.touch.right': 'W prawo',
   'player.touch.jump': 'Skok',
-  'player.win': 'Wygrałeś!', 'player.gameOver': 'Koniec gry', 'player.playAgain': 'Zagraj ponownie',
+  'player.win': 'Wygrałeś!', 'player.gameOver': 'Koniec gry', 'player.checkpoint': 'Spróbuj ponownie od gwiazdki', 'player.playAgain': 'Zagraj ponownie',
   'player.skySteps.stars': 'Gwiazdy {count}/3', 'player.skySteps.portalHint': 'Zbierz wszystkie gwiazdy, a potem dotrzyj do Portalu Nieba.',
   'player.skySteps.win': 'Dotarłeś do Portalu Nieba!', 'player.skySteps.winStatus': 'Wspiąłeś się po wszystkich schodach nieba!',
   'editor.save': 'Zapisz', 'editor.saving': 'Zapisywanie…', 'editor.saved': 'Zapisano',

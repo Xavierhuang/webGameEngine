@@ -35,6 +35,7 @@ const SUITES = [
   'test/runtime/game-outcome.test.js',
   'test/runtime/watcher-format.test.js',
   'test/runtime/palette-coverage.test.js',
+  'test/player/turbo-run.test.js',
   'test/player/scripts-always-run.test.js',
   'test/api/block-order.test.js',
 

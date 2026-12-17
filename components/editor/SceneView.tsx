@@ -629,7 +629,7 @@ function GameObject({
   return (
     <>
       <group userData={{ gameObjectId: object.id }}>{content}</group>
-      {isSelected && (
+      {isSelected && onCommitPosition && (
         <TransformControls
           object={meshRef}
           mode={currentMode}

@@ -15,6 +15,7 @@ import SceneTabs from './SceneTabs';
 import BackdropSelector from './BackdropSelector';
 import { TutorialPanel } from '../tutorials/TutorialPanel';
 import SceneView from './SceneView';
+import { PocketStudio, usePocketLayout } from './PocketStudio';
 import PropertiesPanel from './PropertiesPanel';
 import AIAssistant from './AIAssistant';
 import CharacterSelector from './CharacterSelector';
@@ -181,6 +182,7 @@ function sameNumber(a: unknown, b: unknown, fallback: number) {
 export default function GameEditor({ projectId, initialData, worldBuilder }: GameEditorProps) {
   const t = useTranslator();
   const locale = useLocale();
+  const pocket = usePocketLayout();
   const [project, setProject] = useState<EditorProject>(initialData);
   const [missionProgress, setMissionProgress] = useState<MissionProgress[]>(worldBuilder?.missions ?? []);
   // Task 4 compat: every project-graph write sends `If-Match: "<revision>"`.
@@ -339,13 +341,13 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
    */
   useEffect(() => {
     try {
-      if (window.localStorage.getItem(FIRST_RUN_KEY)) return;
+      if (pocket !== false || window.localStorage.getItem(FIRST_RUN_KEY)) return;
       window.localStorage.setItem(FIRST_RUN_KEY, String(Date.now()));
       setShowTutorials(true);
     } catch {
       /* private browsing: skip the nudge rather than show it every time */
     }
-  }, []);
+  }, [pocket]);
   const orbitRef = useRef<any>(null);
 
   // Commit helper: push current project to history, set next project, reset future
@@ -387,7 +389,16 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
     const scenesBefore = new Map<string, any>((from?.scenes ?? []).map((s: any) => [s.id, s]));
     const scenesAfter = new Map<string, any>((to?.scenes ?? []).map((s: any) => [s.id, s]));
     for (const [sceneId, scene] of scenesAfter) {
-      if (scenesBefore.has(sceneId)) continue;
+      const oldScene = scenesBefore.get(sceneId);
+      if (oldScene) {
+        if (oldScene.background_image_url !== scene.background_image_url) {
+          const changed = await commandServiceCall({ ...write, command: {
+            type: 'scene.update', sceneId, backgroundImageUrl: scene.background_image_url ?? null,
+          } });
+          if (!changed.ok) failed = true;
+        }
+        continue;
+      }
       const created = await commandServiceCall({
         ...write,
         command: {
@@ -443,8 +454,17 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
       }
       if (typeof object.color === 'string' && object.color !== prev.object.color) updates.color = object.color;
       const nextProps = parseObjectProperties(object.properties);
-      if (JSON.stringify(nextProps) !== JSON.stringify(parseObjectProperties(prev.object.properties))) {
-        updates.properties = nextProps;
+      const oldProps = parseObjectProperties(prev.object.properties);
+      if (JSON.stringify(nextProps) !== JSON.stringify(oldProps)) {
+        // object.update merges properties. Undoing the first resize or turn
+        // must also restore the implicit values of unedited template objects.
+        updates.properties = {
+          ...(oldProps.rotation && !nextProps.rotation ? { rotation: { x: 0, y: 0, z: 0 } } : {}),
+          ...(oldProps.size && !nextProps.size ? {
+            size: object.type === 'platform' ? { width: 1000, height: 50 } : Number(object.scale_x ?? 1) * 100,
+          } : {}),
+          ...nextProps,
+        };
       }
       if (Object.keys(updates).length > 0) {
         const response = await commandWrite({ ...write, url: `/api/game-objects/${id}`, method: 'PATCH', body: updates });
@@ -462,7 +482,7 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
       if (!response.ok) failed = true;
     }
 
-    if (failed) toast(t('editor.game.undoFailed'));
+    if (failed) throw new Error('Could not persist the complete snapshot');
   };
 
   const applySnapshot = (snapshot: any) => {
@@ -489,8 +509,9 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
     setHistory((h) => ({ past: h.past.slice(0, -1), future: [current, ...h.future] }));
     applySnapshot(previous);
     historyBusyRef.current = true;
-    reconcileObjects(current, previous)
-      .catch(() => toast(t('editor.game.undoFailed')))
+    return reconcileObjects(current, previous)
+      .then(() => true)
+      .catch(() => { toast(t('editor.game.undoFailed')); return false; })
       .finally(() => { historyBusyRef.current = false; });
   };
 
@@ -501,8 +522,9 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
     setHistory((h) => ({ past: [...h.past, current], future: h.future.slice(1) }));
     applySnapshot(next);
     historyBusyRef.current = true;
-    reconcileObjects(current, next)
-      .catch(() => toast(t('editor.game.undoFailed')))
+    return reconcileObjects(current, next)
+      .then(() => true)
+      .catch(() => { toast(t('editor.game.undoFailed')); return false; })
       .finally(() => { historyBusyRef.current = false; });
   };
 
@@ -886,6 +908,28 @@ export default function GameEditor({ projectId, initialData, worldBuilder }: Gam
       }
     }
   };
+
+  // Both layouts share one live project, history and revision across rotation.
+  if (pocket === null) return null;
+  if (pocket) return (
+    <>
+      <Toaster />
+      <PocketStudio project={project} scene={currentScene} world={worldBuilder}
+        selection={selectedObject} select={setSelectedObject}
+        changeScene={(scene) => { setCurrentScene(scene); setSelectedObject(null); }}
+        write={async (command, next, selected) => {
+          if (historyBusyRef.current) throw new Error('Undo in progress');
+          const result = await commandServiceCall({
+            projectId, command, revisionRef, editingSessionId: editingSessionIdRef.current,
+          });
+          if (!result.ok) throw new Error('Could not save changes');
+          commitProject({ ...project, revision: revisionRef.current,
+            scenes: project.scenes?.map(s => s.id === next.id ? next : s) });
+          setSelectedObject(selected);
+        }}
+        undo={canUndo ? undo : undefined} redo={canRedo ? redo : undefined} />
+    </>
+  );
 
   return (
     <div className="studio-body game-studio flex h-dvh flex-col overflow-hidden bg-violet-50" data-mode={editorMode} data-guided={showTutorials}>

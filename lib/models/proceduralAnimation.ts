@@ -23,6 +23,14 @@ export interface PartTransform {
 
 export const REST: PartTransform = { rotationX: 0, rotationY: 0, rotationZ: 0, offsetY: 0 };
 
+/** A short close and a slower open. Stagger neighboring actors by instance. */
+export function blinkWeight(seconds: number, seed: number) {
+  const phase = (seconds + seed * .731) % (3.2 + (seed % 5) * .31);
+  if (phase > .19) return 0;
+  const amount = phase < .07 ? phase / .07 : (.19 - phase) / .12;
+  return amount * amount * (3 - 2 * amount);
+}
+
 /**
  * Classify a node by name. Deliberately forgiving — matches `ArmLeft`,
  * `arm_left`, `LeftArm`, `l_arm` and similar, because uploaded models don't
@@ -84,6 +92,10 @@ export function partTransform(
   if (state === 'jump') {
     // Arms up, legs tucked — a held pose, not a cycle.
     switch (part) {
+      case 'head': return { ...REST, rotationX: -.18 };
+      case 'pawA': return { ...REST, rotationZ: .35 };
+      case 'pawB': return { ...REST, rotationZ: -.35 };
+      case 'tail': return { ...REST, rotationZ: -.28 };
       case 'armLeft':
       case 'armRight':
         return { ...REST, rotationX: -2.0 };
@@ -99,6 +111,9 @@ export function partTransform(
 
   if (state === 'fall') {
     switch (part) {
+      case 'head': return { ...REST, rotationX: .2 };
+      case 'wingLeft': return { ...REST, rotationZ: -.48 };
+      case 'wingRight': return { ...REST, rotationZ: .48 };
       case 'armLeft':
         return { ...REST, rotationX: -1.2, rotationZ: -0.5 };
       case 'armRight':
@@ -144,7 +159,12 @@ export function partTransform(
       return { ...REST, rotationX: swing };
     case 'head':
       // A small counter-bob so the head doesn't feel welded on.
-      return { ...REST, rotationZ: Math.sin(phase * 0.5) * gait.swing * 0.12 };
+      return {
+        rotationZ: Math.sin(phase * .5) * (state === 'idle' ? .045 : gait.swing * .12),
+        rotationY: state === 'idle' ? .13 * Math.sin(phase * .64) : 0,
+        rotationX: .035 * Math.sin(phase * 2),
+        offsetY: Math.abs(Math.sin(phase)) * gait.bob * .8,
+      };
     case 'torso':
       // Two bobs per stride — the body rises on each footfall.
       return { ...REST, offsetY: Math.abs(Math.sin(phase)) * gait.bob };

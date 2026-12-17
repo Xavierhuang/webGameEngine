@@ -155,7 +155,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': 'बाएँ',
   'player.touch.right': 'दाएँ',
   'player.touch.jump': 'कूदो',
-  'player.win': 'तुम जीत गए!', 'player.gameOver': 'खेल समाप्त', 'player.playAgain': 'फिर खेलें',
+  'player.win': 'तुम जीत गए!', 'player.gameOver': 'खेल समाप्त', 'player.checkpoint': 'तारे से फिर कोशिश करें', 'player.playAgain': 'फिर खेलें',
   'player.skySteps.stars': 'सितारे {count}/3', 'player.skySteps.portalHint': 'सारे सितारे इकट्ठा करो, फिर आकाश पोर्टल तक पहुँचो।',
   'player.skySteps.win': 'तुम आकाश पोर्टल तक पहुँच गए!', 'player.skySteps.winStatus': 'तुम हर आकाश सीढ़ी चढ़ गए!',
 

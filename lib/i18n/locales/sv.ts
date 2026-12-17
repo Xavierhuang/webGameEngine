@@ -96,7 +96,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': 'Vänster',
   'player.touch.right': 'Höger',
   'player.touch.jump': 'Hoppa',
-  'player.win': 'Du vann!', 'player.gameOver': 'Spelet är slut', 'player.playAgain': 'Spela igen',
+  'player.win': 'Du vann!', 'player.gameOver': 'Spelet är slut', 'player.checkpoint': 'Försök igen från stjärnan', 'player.playAgain': 'Spela igen',
   'player.skySteps.stars': 'Stjärnor {count}/3', 'player.skySteps.portalHint': 'Samla alla stjärnor och nå sedan Himmelportalen.',
   'player.skySteps.win': 'Du nådde Himmelportalen!', 'player.skySteps.winStatus': 'Du klättrade uppför varje himmelssteg!',
   'editor.save': 'Spara', 'editor.saving': 'Sparar…', 'editor.saved': 'Sparat',

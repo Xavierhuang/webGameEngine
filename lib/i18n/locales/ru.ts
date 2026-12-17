@@ -135,7 +135,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': 'Влево',
   'player.touch.right': 'Вправо',
   'player.touch.jump': 'Прыжок',
-  'player.win': 'Ты выиграл!', 'player.gameOver': 'Игра окончена', 'player.playAgain': 'Играть ещё',
+  'player.win': 'Ты выиграл!', 'player.gameOver': 'Игра окончена', 'player.checkpoint': 'Продолжить со звезды', 'player.playAgain': 'Играть ещё',
   'player.skySteps.stars': 'Звёзды {count}/3', 'player.skySteps.portalHint': 'Собери все звёзды, затем доберись до Небесного портала.',
   'player.skySteps.win': 'Ты добрался до Небесного портала!', 'player.skySteps.winStatus': 'Ты поднялся по всем небесным ступеням!',
   'editor.save': 'Сохранить',

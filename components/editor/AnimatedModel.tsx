@@ -4,6 +4,7 @@ import { catalogModelUrl } from '../../lib/models/catalogUrls';
 import { forwardRef, useRef, useEffect, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import {
+  blinkWeight,
   classifyPart,
   partTransform,
   isAnimating,
@@ -190,6 +191,7 @@ function GLTFAnimatedModelInstance({
   // fallback rather than playing arbitrary movement.
   const matchingAnimationName = findAnimationName(animationState ?? 'idle', animations.map((clip) => clip.name));
   const hasMatchingClip = Boolean(matchingAnimationName);
+  const blinkShapes = useRef<number[][]>([]);
   const restPoseRef = useRef<Map<THREE.Object3D, { rot: THREE.Euler; posY: number; kind: PartKind }> | null>(null);
 
   useEffect(() => {
@@ -199,6 +201,8 @@ function GLTFAnimatedModelInstance({
     const rest = new Map<THREE.Object3D, { rot: THREE.Euler; posY: number; kind: PartKind }>();
     instance.traverse((child) => {
       if (child === instance) return;
+      if (child instanceof THREE.Mesh && child.morphTargetDictionary?.LingplayBlink === 0
+        && child.morphTargetInfluences) blinkShapes.current.push(child.morphTargetInfluences);
       const kind = classifyPart(child.name, child.userData.lingplayJoint === true);
       if (kind === 'other') return;
       rest.set(child, { rot: child.rotation.clone(), posY: child.position.y, kind });
@@ -211,18 +215,29 @@ function GLTFAnimatedModelInstance({
         node.position.y = r.posY;
       }
       restPoseRef.current = null;
+      for (const weights of blinkShapes.current) weights[0] = 0;
+      blinkShapes.current = [];
     };
   }, [instance, hasMatchingClip]);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     const rest = restPoseRef.current;
     if (!rest) return;
     const active = playAnimation && !reducedMotion && isAnimating(animationState);
     const t = state.clock.elapsedTime;
+    const blink = active ? blinkWeight(t, instance.id) : 0;
+    for (const weights of blinkShapes.current) weights[0] = blink;
+    const blend = active ? 1 - Math.exp(-22 * delta) : 1;
     for (const [node, r] of rest) {
       const d = active ? partTransform(r.kind, animationState ?? 'idle', t) : REST;
-      node.rotation.set(r.rot.x + d.rotationX, r.rot.y + d.rotationY, r.rot.z + d.rotationZ);
-      node.position.y = r.posY + d.offsetY;
+      // Rotors and axles can have unbounded angles, so never tween them back through full turns.
+      const mix = r.kind === 'wheel' || r.kind === 'propeller' ? 1 : blend;
+      node.rotation.set(
+        THREE.MathUtils.lerp(node.rotation.x, r.rot.x + d.rotationX, mix),
+        THREE.MathUtils.lerp(node.rotation.y, r.rot.y + d.rotationY, mix),
+        THREE.MathUtils.lerp(node.rotation.z, r.rot.z + d.rotationZ, mix),
+      );
+      node.position.y = THREE.MathUtils.lerp(node.position.y, r.posY + d.offsetY, mix);
     }
   });
   

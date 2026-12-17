@@ -5,6 +5,10 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Box, Sphere, Grid } from '@react-three/drei';
 import Link from 'next/link';
 import { RotateCcw, Square, Maximize, ArrowLeft, AlertTriangle } from 'lucide-react';
+import { RaceHud } from './RaceHud';
+import { WorldScenery } from './WorldScenery';
+import { StarterEffects } from './StarterEffects';
+import { TurboRun, isTurboStar, raceTime } from '@/lib/player/turboRun';
 import { TouchControls } from './TouchControls';
 import { parseAnimations, findAnimation, sampleAnimation } from '../../lib/models/customAnimation';
 import { beatsToSeconds } from '../../lib/audio/music';
@@ -357,6 +361,9 @@ export default function GamePlayer({ project, compact = false, embedded = false,
     () => deriveStarterWorldPresentation(worldIdentity),
     [worldIdentity],
   );
+  const theme = sceneIndex === 0 && starterWorldPresentation ? worldIdentity?.templateId : undefined;
+  const [run, setRun] = useState(() => new TurboRun());
+  const race = theme === 'racing' ? run : undefined;
   const skyStepsPresentation = useMemo(() => deriveSkyStepsPresentation(
     (scene?.game_objects ?? []).map((object) => ({
       name: object.name,
@@ -417,7 +424,10 @@ export default function GamePlayer({ project, compact = false, embedded = false,
     return () => window.clearInterval(id);
   }, [world]);
 
-  const restartRun = () => {
+  const restartRun = () => resetRun(false);
+  const resetRun = (fromCheckpoint: boolean) => {
+    const checkpoint = fromCheckpoint ? race?.checkpoint : undefined;
+    setRun(new TurboRun(checkpoint));
     // Clear cross-run state, then remount every object.
     setShowStartSplash(false);
     setStopped(false);
@@ -427,7 +437,7 @@ export default function GamePlayer({ project, compact = false, embedded = false,
     setOutcome({ state: 'playing', message: '' });
     setBanner(null);
     setPlayerRuntime({ onRaisedPlatform: false });
-    setCollectedStarNames([]);
+    setCollectedStarNames(checkpoint?.pickups ?? []);
     shownStarEffectsRef.current.clear();
     shownWinEffectRef.current = false;
     world.resetTimer(0);
@@ -579,11 +589,15 @@ export default function GamePlayer({ project, compact = false, embedded = false,
               </output>
             </>
           )}
-          {starterWorldPresentation && (
+          {race && !showStartSplash && !stopped && (
+            <RaceHud run={race} total={(scene?.game_objects ?? []).filter(o => o.type === 'collectible' && isTurboStar(o.name)).length}
+              count={collectedStarNames.filter(isTurboStar).length} finished={outcome.state !== 'playing'} />
+          )}
+          {theme && starterWorldPresentation && (
             <>
               <div
                 data-testid="starter-world-quest"
-                className="pointer-events-none absolute left-3 top-3 z-20 max-w-[min(19rem,calc(100%-1.5rem))] rounded-2xl bg-slate-950/75 px-3 py-2 text-white shadow-lg"
+                className={`pointer-events-none absolute left-3 z-20 max-w-[min(19rem,calc(100%-1.5rem))] rounded-2xl bg-slate-950/75 px-3 py-2 text-white shadow-lg ${race && !showStartSplash ? 'sr-only' : 'top-3'}`}
               >
                 <p className="text-[10px] font-black uppercase tracking-wider text-sky-200">
                   {starterWorldPresentation.eyebrow}
@@ -664,10 +678,10 @@ export default function GamePlayer({ project, compact = false, embedded = false,
             just a dead screen.
           */}
           {outcome.state !== 'playing' && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm">
+            <div className={`absolute inset-0 z-30 flex items-center justify-center overflow-y-auto ${theme && outcome.state === 'won' ? 'bg-slate-900/30' : 'bg-slate-900/70 backdrop-blur-sm'}`}>
               <div
                 data-testid={isSkyStepsV2 && outcome.state === 'won' ? 'sky-steps-win-card' : undefined}
-                className="mx-4 max-w-sm rounded-3xl bg-white px-8 py-7 text-center shadow-2xl"
+                className="mx-4 my-auto max-w-sm rounded-3xl bg-white px-5 py-3 text-center shadow-2xl sm:px-8 sm:py-7"
               >
                 <div className="text-5xl" aria-hidden>
                   {outcome.state === 'won' ? '🎉' : '💥'}
@@ -681,6 +695,13 @@ export default function GamePlayer({ project, compact = false, embedded = false,
                     ? (isSkyStepsV2 ? t('player.skySteps.win') : t('player.win'))
                     : t('player.gameOver'))}
                 </h2>
+                {race && outcome.state === 'won' && <p className="mt-2 font-black tabular-nums text-violet-700">{raceTime(race.elapsed)} · ★ {collectedStarNames.filter(isTurboStar).length}</p>}
+                {race?.checkpoint && outcome.state === 'lost' && (
+                  <button type="button" onClick={() => resetRun(true)}
+                    className="mx-1 mt-3 rounded-full bg-violet-700 px-5 py-3 font-bold text-white">
+                    {t('player.checkpoint')}
+                  </button>
+                )}
                 <button
                   onClick={restartRun}
                   className="mt-5 inline-flex items-center gap-2 rounded-full bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
@@ -748,6 +769,7 @@ export default function GamePlayer({ project, compact = false, embedded = false,
               </span>
               <span className="text-xl font-semibold">{t('player.clickToStart')}</span>
               <span className="text-xs text-slate-300">{t('player.unlocksSound')}</span>
+              {race && <span className="max-w-sm px-4 text-center text-sm font-semibold text-cyan-200">{starterWorldPresentation?.goal}</span>}
             </button>
           )}
           <ErrorBoundary
@@ -826,6 +848,9 @@ export default function GamePlayer({ project, compact = false, embedded = false,
               keys={keys}
               world={world}
               legacyGround={legacyGround}
+              theme={theme}
+              race={race}
+              particles={particlesRef}
               onPlayerMotion={reportPlayerMotion}
               onStarVisibilityChange={reportStarVisibility}
               reducedMotion={reducedMotion}
@@ -884,11 +909,14 @@ export default function GamePlayer({ project, compact = false, embedded = false,
   );
 }
 
-const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, onPlayerMotion, onStarVisibilityChange, reducedMotion, skyStepsV2, skyStepsWon, collectedStarNames }: {
+const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, theme, race, particles, onPlayerMotion, onStarVisibilityChange, reducedMotion, skyStepsV2, skyStepsWon, collectedStarNames }: {
   scene: { game_objects?: GameObject[]; background_color?: string; background_image_url?: string | null };
   keys: KeyState;
   world: RuntimeWorld;
   legacyGround: boolean;
+  theme?: string;
+  race?: TurboRun;
+  particles: React.RefObject<ParticleController | null>;
   onPlayerMotion: (state: { groundedPlatformName?: string; onRaisedPlatform: boolean }) => void;
   onStarVisibilityChange: (starName: string, visible: boolean) => void;
   reducedMotion: boolean;
@@ -927,8 +955,15 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, on
   );
   const reportObjectVisibility = useCallback((objectId: string, visible: boolean) => {
     const object = objectsById.get(objectId);
-    if (object?.type === 'collectible' && /star/i.test(object.name)) onStarVisibilityChange(object.name, visible);
-  }, [objectsById, onStarVisibilityChange]);
+    if (object?.type !== 'collectible') return;
+    if (/star/i.test(object.name)) onStarVisibilityChange(object.name, visible);
+    if (!theme || visible || !world.started || world.gameOutcome().state !== 'playing') return;
+    const at = world.getObjectPosition(objectId);
+    const player = characterPositionRef.current;
+    if (!at || !player || Math.hypot(player.x - at.x, player.y - at.y, player.z - at.z) > 2) return;
+    race?.collect(object.name, player, platformSurfaces);
+    if (!reducedMotion) particles.current?.burst('pickup:' + objectId, 'sparkle', [at.x, at.y, at.z]);
+  }, [objectsById, onStarVisibilityChange, theme, world, race, platformSurfaces, reducedMotion, particles]);
   // Live clones spawned by create_clone_of blocks
   const [clones, setClones] = useState<{ cloneId: string; sourceId: string }[]>([]);
 
@@ -1116,10 +1151,9 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, on
     }
   }, [scene]);
   
-  // Non-flagship games keep the straightforward follow camera. Sky Steps gets
-  // its bounded decorative lookahead in a separate presentation component.
+  // Hand-built games retain their original follow camera.
   useFrame((state, delta) => {
-    if (!skyStepsV2 && characterPositionRef.current) {
+    if (!skyStepsV2 && !theme && characterPositionRef.current) {
       const charPos = characterPositionRef.current;
       // Camera follows character with offset: behind and above. Scratch
       // vectors, not fresh ones — this runs sixty times a second.
@@ -1136,7 +1170,8 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, on
     <>
       {/* No SkyDome needed - using scene.background instead which always renders behind everything */}
       {/* Render game objects with frustum culling */}
-      {scene.game_objects?.filter((obj) => obj.type !== 'sound').map((obj: any) => (
+      {scene.game_objects?.filter((obj) => obj.type !== 'sound'
+        && !(obj.type === 'collectible' && race?.resume?.pickups.includes(obj.name))).map((obj: any) => (
         <FrustumCulledObject
           key={obj.id}
           object={obj}
@@ -1145,6 +1180,7 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, on
           camera={camera}
           legacyGround={legacyGround}
           platformSurfaces={platformSurfaces}
+          race={obj === leadCharacter ? race : undefined}
           onPositionUpdate={obj === leadCharacter ? (pos, motion) => {
             characterPositionRef.current = pos;
             characterVelocityRef.current = motion.horizontalVelocity;
@@ -1178,6 +1214,9 @@ const GameScene = memo(function GameScene({ scene, keys, world, legacyGround, on
           />
         );
       })}
+      {(theme || skyStepsV2) && <WorldScenery theme={theme ?? 'platformer'} surfaces={platformSurfaces} still={reducedMotion} />}
+      {theme && <StarterEffects player={characterPositionRef} velocity={characterVelocityRef} particles={particles}
+        surfaces={platformSurfaces} race={race} world={world} still={reducedMotion} />}
       {skyStepsV2 && (
         <SkyStepsWorldPresentation
           objects={scene.game_objects ?? []}
@@ -1209,6 +1248,7 @@ const FrustumCulledObject = memo(function FrustumCulledObject({
   camera,
   legacyGround,
   platformSurfaces,
+  race,
   onPositionUpdate,
   onVisibilityChange,
   reducedMotion,
@@ -1220,6 +1260,7 @@ const FrustumCulledObject = memo(function FrustumCulledObject({
   camera: THREE.Camera;
   legacyGround: boolean;
   platformSurfaces: PlatformSurface[];
+  race?: TurboRun;
   onPositionUpdate?: (pos: THREE.Vector3, motion: { groundedSurfaceId?: string; horizontalVelocity: { x: number; z: number }; landed: boolean }) => void;
   onVisibilityChange: (objectId: string, visible: boolean) => void;
   reducedMotion: boolean;
@@ -1295,6 +1336,7 @@ const FrustumCulledObject = memo(function FrustumCulledObject({
         world={world}
         legacyGround={legacyGround}
         platformSurfaces={platformSurfaces}
+        race={race}
         onPositionUpdate={onPositionUpdate}
         onVisibilityChange={onVisibilityChange}
         reducedMotion={reducedMotion}
@@ -1323,12 +1365,13 @@ const FrustumCulledObject = memo(function FrustumCulledObject({
   );
 });
 
-const GameObject = memo(function GameObject({ object, keys, world, legacyGround, platformSurfaces, onPositionUpdate, onVisibilityChange, cloneId, reducedMotion = false, skyStepsV2 = false }: {
+const GameObject = memo(function GameObject({ object, keys, world, legacyGround, platformSurfaces, race, onPositionUpdate, onVisibilityChange, cloneId, reducedMotion = false, skyStepsV2 = false }: {
   object: GameObject;
   keys: KeyState;
   world: RuntimeWorld;
   legacyGround: boolean;
   platformSurfaces: PlatformSurface[];
+  race?: TurboRun;
   onPositionUpdate?: (pos: THREE.Vector3, motion: { groundedSurfaceId?: string; horizontalVelocity: { x: number; z: number }; landed: boolean }) => void;
   onVisibilityChange?: (objectId: string, visible: boolean) => void;
   cloneId?: string;
@@ -1715,7 +1758,7 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
   const [animationState, setAnimationState] = useState<'idle' | 'walk' | 'run' | 'jump' | 'fall' | null>(initialAnimationState);
   const lastMoveStateRef = useRef({ wasMoving: false, wasJumping: false, wasFalling: false });
   // Clones spawn at the source object's live position.
-  const spawnPos = cloneId ? world.getObjectPosition(object.id) : null;
+  const spawnPos = cloneId ? world.getObjectPosition(object.id) : race?.resume?.position;
   const initialPosition = playerPositionForObject(object, legacyGround);
   const positionRef = useRef(
     spawnPos
@@ -1843,6 +1886,9 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
   // Physics simulation (simple gravity and movement)
   const hasInitializedPosition = useRef(false);
   useFrame((state, delta) => {
+    // A suspended tab or a shader compile must not skip the car over a star
+    // or cone. Bound one race step to less than the contact diameter.
+    if (race) delta = Math.min(delta, .1);
     /*
      * Scripts must run even when this object has no mesh ref.
      *
@@ -1946,6 +1992,9 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
         }
       }
 
+      if (race && world.started && world.gameOutcome().state === 'playing') {
+        moveX = race.step(moveX, moveZ, delta);
+      }
       // Apply horizontal movement directly to position
       // Movement is already in world units (moveSpeed * delta), so apply it directly
       if (moveX !== 0 || moveZ !== 0) {
@@ -2015,6 +2064,10 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
       
       // Notify parent of position update for camera following (only once per frame)
       if (onPositionUpdate && meshRef.current) {
+        if (race) {
+          race.x = meshRef.current.position.x;
+          race.z = meshRef.current.position.z;
+        }
         onPositionUpdate(meshRef.current.position, {
           groundedSurfaceId: groundedSurfaceIdRef.current,
           horizontalVelocity: {
@@ -2045,13 +2098,11 @@ const GameObject = memo(function GameObject({ object, keys, world, legacyGround,
             setAnimationState('fall');
           }
         } else if (isMoving) {
-          // Always set to walk when moving (not just on state change)
-          // This ensures the animation updates even if manualAnimationState was set
-          setAnimationState('walk');
+          setAnimationState(delta > 0 && Math.hypot(moveX, moveZ) / delta >= 4.9 ? 'run' : 'walk');
         } else if (isGroundedRef.current && !isMoving) {
           // Set to idle when stopped and grounded
           // Only change if we were moving before, or if we want to reset to idle
-          if (lastMoveStateRef.current.wasMoving || animationState === 'walk') {
+          if (lastMoveStateRef.current.wasMoving || animationState === 'walk' || animationState === 'run') {
             setAnimationState('idle');
           }
         }

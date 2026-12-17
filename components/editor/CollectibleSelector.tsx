@@ -13,14 +13,14 @@ interface CollectibleSelectorProps {
   onSelect: (collectible: any) => void;
 }
 
-const BASIC_COLLECTIBLES = [
+export const BASIC_COLLECTIBLES = [
   { id: 'coin', name: 'Coin', color: '#FBBF24', size: 40, description: 'Classic gold coin' },
   { id: 'orb', name: 'Orb', color: '#60A5FA', size: 35, description: 'Glowing orb' },
   { id: 'gem', name: 'Gem', color: '#A78BFA', size: 30, description: 'Precious gem' },
   { id: 'ring', name: 'Ring', color: '#F59E0B', size: 35, description: 'Treasure ring' },
 ];
 
-const FANCY_COLLECTIBLES = [
+export const FANCY_COLLECTIBLES = [
   { id: 'treat', name: 'Pet Treat', color: '#FFBB59', size: 45, description: 'Paw-print biscuit' },
   { id: 'sparkle-ball', name: 'Sparkle Ball', color: '#FF515C', size: 45, description: 'Starry fetch ball' },
   { id: 'finish-flag', name: 'Finish Flag', color: '#19203F', size: 85, description: 'Checkered race flag' },

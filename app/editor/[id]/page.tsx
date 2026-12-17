@@ -5,7 +5,6 @@ import { resolveCurrentActor } from '@/lib/auth/actor';
 import { requireProjectEdit } from '@/lib/auth/access';
 import GameEditor, { type EditorProject } from '@/components/editor/GameEditor';
 import type { GameObjectType } from '@/types/game';
-import { MobileEditorGate } from '@/components/editor/MobileEditorGate';
 import { getWorldTemplate } from '@/lib/worlds/templates';
 import { getMissionProgress, type MissionProgress } from '@/lib/worlds/missionService';
 import { getLocale } from '@/lib/i18n/server';
@@ -179,7 +178,6 @@ export default async function EditorPage({ params }: EditorPageProps) {
   };
 
   return (
-    <MobileEditorGate projectId={id}>
       <GameEditor
         projectId={id}
         initialData={projectWithRelations as EditorProject}
@@ -191,7 +189,6 @@ export default async function EditorPage({ params }: EditorPageProps) {
           missions: missionProgress,
         } : undefined}
       />
-    </MobileEditorGate>
   );
 }
 

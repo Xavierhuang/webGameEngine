@@ -139,7 +139,7 @@ export const ui: Record<string, string> = {
   'player.touch.left': '왼쪽으로',
   'player.touch.right': '오른쪽으로',
   'player.touch.jump': '점프',
-  'player.win': '이겼어요!', 'player.gameOver': '게임 끝', 'player.playAgain': '다시 하기',
+  'player.win': '이겼어요!', 'player.gameOver': '게임 끝', 'player.checkpoint': '별에서 다시 시작', 'player.playAgain': '다시 하기',
   'player.skySteps.stars': '별 {count}/3', 'player.skySteps.portalHint': '별을 모두 모은 다음 하늘 포털에 도착하세요.',
   'player.skySteps.win': '하늘 포털에 도착했어요!', 'player.skySteps.winStatus': '하늘 계단을 모두 올랐어요!',
   'editor.save': '저장',

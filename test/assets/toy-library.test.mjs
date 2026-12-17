@@ -82,6 +82,16 @@ test('decoded geometry fits the existing scene bounds, including joint transform
   }
   for (const [url, expected] of models) {
     const root = (await io.read('public' + url)).getRoot();
+    const eyelids = root.listMeshes().filter(m => m.getExtras().targetNames?.includes('LingplayBlink'));
+    if (url.endsWith('/hero.glb')) assert.ok(eyelids.length);
+    for (const m of eyelids) {
+      assert.deepEqual(m.getWeights(), [0]);
+      const prim = m.listPrimitives()[0];
+      const deltas = prim.listTargets()[0].getAttribute('POSITION');
+      assert.equal(deltas.getCount(), prim.getAttribute('POSITION').getCount());
+      assert.ok(deltas.getArray().every((v, i) => Number.isFinite(v) && (i % 3 === 1 || v === 0)));
+      assert.ok(deltas.getArray().some(v => v !== 0));
+    }
     const bounds = getBounds(root.listScenes()[0]);
     for (const side of ['min', 'max']) {
       for (let axis = 0; axis < 3; axis++) {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BACKDROPS } from '../models/backdrops';
 import { isTrustedModelUrl } from '../models/modelPolicy';
 
 /**
@@ -49,6 +50,7 @@ const CssColor = z
   .regex(/^(#[0-9a-fA-F]{3,8}|rgba?\([^)]{1,64}\))$/, 'invalid CSS color');
 
 const Url = z.string().url().max(2048);
+const BackdropUrl = z.union([Url, z.string().refine(path => BACKDROPS.some(b => b.url === path))]);
 const ModelUrl = z
   .string()
   .min(1)
@@ -122,7 +124,7 @@ const SceneCreate = z
     sceneId: UUID,
     name: ShortText(120),
     backgroundColor: CssColor.optional(),
-    backgroundImageUrl: Url.nullable().optional(),
+    backgroundImageUrl: BackdropUrl.nullable().optional(),
   })
   .strict();
 
@@ -132,7 +134,7 @@ const SceneUpdate = z
     sceneId: UUID,
     name: ShortText(120).optional(),
     backgroundColor: CssColor.optional(),
-    backgroundImageUrl: Url.nullable().optional(),
+    backgroundImageUrl: BackdropUrl.nullable().optional(),
     // Lighting preset id from lib/scene/lightingPresets.ts. Nullable so a
     // user can revert to the neutral default rig; length-capped so a
     // rogue caller can't stuff arbitrary strings into the scenes column.
@@ -260,11 +262,12 @@ const ObjectUpdate = z
   .object({
     type: z.literal('object.update'),
     objectId: UUID,
+    positionPatch: Vec3.partial().refine(v => Object.keys(v).length > 0).optional(),
     name: ShortText(120).optional(),
     properties: ObjectProperties.optional(),
   })
   .strict()
-  .refine((v) => v.name !== undefined || v.properties !== undefined, {
+  .refine((v) => v.name !== undefined || v.properties !== undefined || v.positionPatch !== undefined, {
     message: 'object.update requires at least one field to change',
   });
 
