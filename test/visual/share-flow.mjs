@@ -1,19 +1,15 @@
 /**
- * What sharing actually looks like to a child.
- *
- * The journey already proves the share path *works* mechanically. This one is
- * about whether it is usable: how many steps from "I built something" to "my
- * friend is playing it", whether there is a link to copy, and whether the
- * person receiving that link can play and remix it without an account.
- *
- * Photographs each screen so the answer is looked at, not inferred.
+ * A new account without sharing permission must see the explanation and
+ * retain a private game. publish-flow covers accounts allowed to submit.
  *
  *   node test/visual/share-flow.mjs [base-url]
  */
 
+import assert from 'node:assert/strict';
+import { assertLocalBaseUrl } from '../helpers/local-base-url.mjs';
 import { chromium } from 'playwright';
 
-const BASE = process.argv[2] || 'https://play.lingcode.dev';
+const BASE = assertLocalBaseUrl(process.argv[2] || 'http://localhost:3456');
 const STAMP = Date.now().toString(36);
 const EMAIL = `share${STAMP}@example.com`;
 const PASSWORD = 'ShareFlow!2345';
@@ -64,14 +60,10 @@ await page.screenshot({ path: '/tmp/share-1-dialog.png' });
 const publish = page.locator('button', { hasText: /share publicly|publish|make public/i }).first();
 if (!(await publish.count())) throw new Error('no publish control in the share dialog');
 await publish.click();
-await page.waitForTimeout(3000);
-await page.screenshot({ path: '/tmp/share-2-published.png' });
-
-// Is there a link to hand to a friend, and does the copy button work?
-const linkField = page.locator('input[readonly], input[value*="/play/"]');
-note(`copyable link field: ${(await linkField.count()) > 0}`);
-const copy = page.locator('button', { hasText: /copy/i }).first();
-note(`copy button: ${(await copy.count()) > 0}`);
+await page.getByText(/Public sharing is disabled for this account/).waitFor();
+assert.equal(await page.locator('input[value*="/play/"]').count(), 0);
+assert.equal(await page.getByRole('button', { name: /copy link/i }).count(), 0);
+await page.screenshot({ path: '/tmp/share-2-private.png' });
 
 // --- the friend's side, with no account ----------------------------------
 const anon = await browser.newContext();
@@ -79,26 +71,24 @@ const visitor = await anon.newPage();
 
 const play = await visitor.goto(`${BASE}/play/${projectId}`, { waitUntil: 'networkidle' });
 note(`signed-out /play returns ${play.status()}`);
-await visitor.waitForSelector('canvas', { timeout: 30000 }).catch(() => {});
-await visitor.screenshot({ path: '/tmp/share-3-friend-plays.png' });
+assert.equal(play.status(), 404);
+await visitor.screenshot({ path: '/tmp/share-3-private-play.png' });
 
 const landing = await visitor.goto(`${BASE}/projects/${projectId}`, { waitUntil: 'networkidle' });
 note(`signed-out project page returns ${landing.status()}`);
+assert.equal(landing.status(), 404);
 const remixBtn = visitor.locator('button, a').filter({ hasText: /remix/i });
-note(`remix button on the project page: ${(await remixBtn.count()) > 0}`);
+assert.equal(await remixBtn.count(), 0);
 await visitor.screenshot({ path: '/tmp/share-4-project-page.png' });
 
 // --- and can they find it without the link? ------------------------------
 await visitor.goto(`${BASE}/explore`, { waitUntil: 'networkidle' });
 const listed = await visitor.getByText(`Shared ${STAMP}`).count();
-note(`appears in /explore without a direct link: ${listed > 0}`);
+assert.equal(listed, 0);
 await visitor.screenshot({ path: '/tmp/share-5-explore.png' });
 
 await anon.close();
-// Clean up after ourselves. These runs publish to the *live* gallery, and a
-// child browsing Explore should not find "Shared msxdvhso" sitting among the
-// real games. Five such projects had already accumulated there.
-await page.evaluate((id) => fetch(`/api/projects/${id}`, { method: 'DELETE' }), projectId);
-console.log('  cleaned up the published test project');
+const status = await page.evaluate(async id => (await fetch(`/api/projects/${id}`, { method: 'DELETE' })).status, projectId);
+assert.equal(status, 200);
 await browser.close();
 console.log('\nscreenshots: /tmp/share-1-dialog.png … share-5-explore.png');

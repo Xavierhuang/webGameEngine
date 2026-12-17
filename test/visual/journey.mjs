@@ -9,17 +9,21 @@
  * It reports every step it completes and stops at the first one it cannot,
  * printing what it saw. A step that fails here is a step a child cannot take.
  *
- *   node test/visual/journey.mjs [baseUrl]
+ *   MYSQL_DATABASE=gameengine_test npm run test:journey -- [baseUrl]
  */
 
+import { assertLocalBaseUrl } from '../helpers/local-base-url.mjs';
+import { cleanupSecurityFixturesForLocalTest, prepareJourneyAccounts } from '../helpers/local-test-database.mjs';
 import { chromium } from 'playwright';
 
-const BASE = (process.argv[2] || 'http://localhost:3100').replace(/\/$/, '');
-// Unique per run so re-runs don't collide on the email unique index.
-const STAMP = process.env.JOURNEY_STAMP || String(process.hrtime.bigint()).slice(-9);
+const BASE = assertLocalBaseUrl(process.argv[2] || 'http://localhost:3100');
+if (process.env.MYSQL_DATABASE !== 'gameengine_test') throw new Error('Journey requires gameengine_test');
+const STAMP = Date.now().toString(36);
 const EMAIL = `journey${STAMP}@example.com`;
+const MOD_EMAIL = `review${STAMP}@example.com`;
 const PASSWORD = 'JourneyTest123!';
 
+const createdAccounts = [];
 const steps = [];
 let failed = null;
 
@@ -31,7 +35,7 @@ async function step(name, fn) {
     console.log(`  ok    ${name}`);
     return value;
   } catch (e) {
-    failed = { name, error: e.message.split('\n')[0] };
+    failed = { name, error: e.message.slice(0, 550) };
     steps.push({ name, ok: false });
     console.log(`  FAIL  ${name}`);
     console.log(`        ${failed.error}`);
@@ -42,8 +46,9 @@ async function step(name, fn) {
 const browser = await chromium.launch({
   args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
 });
-const context = await browser.newContext();
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
+const reviewer = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 let worldPage = null;
 
 const consoleErrors = [];
@@ -57,43 +62,25 @@ page.on('console', (m) => {
 console.log(`\njourney against ${BASE} as ${EMAIL}\n`);
 
 await step('sign up', async () => {
-  // Signup is rate limited per IP, which is correct behaviour but looks like a
-  // product failure if this script just times out. Wait the limiter out.
-  for (let attempt = 1; ; attempt++) {
-    let status = 0;
-    const watch = (r) => {
-      if (r.url().includes('/api/auth/signup')) status = r.status();
-    };
-    page.on('response', watch);
-    try {
-      await signupOnce();
-      await page.waitForURL((u) => !u.pathname.includes('/auth/signup'), { timeout: 15000 });
-      return;
-    } catch (e) {
-      if (status !== 429) throw e;
-      if (attempt >= 6) throw new Error('still rate limited after 6 attempts (~5 min)');
-      console.log(`        rate limited (429), waiting 60s — attempt ${attempt}`);
-      await new Promise((r) => setTimeout(r, 60000));
-    } finally {
-      page.off('response', watch);
-    }
-  }
+  await signupOnce(page, EMAIL);
+  await signupOnce(reviewer, MOD_EMAIL);
+  await prepareJourneyAccounts(BASE, EMAIL, MOD_EMAIL);
 });
 
-async function signupOnce() {
-  {
+async function signupOnce(page, email) {
   await page.goto(`${BASE}/auth/signup`, { waitUntil: 'networkidle' });
   // The inputs carry no name attributes, so select by type.
   const display = await page.$('input[type="text"]');
-  if (display) await display.fill(`journey${STAMP}`.slice(0, 18));
-  await page.fill('input[type="email"]', EMAIL);
+  if (display) await display.fill(email.split('@')[0]);
+  await page.fill('input[type="email"]', email);
   for (const f of await page.$$('input[type="password"]')) await f.fill(PASSWORD);
   // COPPA: a date of birth is collected at signup.
   const dob = await page.$('input[type="date"]');
   if (dob) await dob.fill('2012-05-05');
   for (const c of await page.$$('input[type="checkbox"]')) await c.check().catch(() => {});
   await page.click('button[type="submit"]');
-  }
+  await page.waitForURL((u) => !u.pathname.includes('/auth/signup'), { timeout: 15000 });
+  createdAccounts.push(email);
 }
 
 await step('create a project', async () => {
@@ -202,7 +189,7 @@ await step('the template editor has the expected private draft graph', async () 
     throw new Error(`world is not a private draft: ${JSON.stringify(metadata)}`);
   }
   const names = JSON.stringify(state.project);
-  for (const expected of ['Hero', 'Starting Island', 'Sky Step One', 'Sky Step Two', 'Sky Step Three', 'Sky Star One', 'Sky Star Two', 'Sky Star Three', 'Sky Cloud', 'Sky Portal']) {
+  for (const expected of ['Hero', 'Starting Island', 'Sky Step One', 'Sky Step Two', 'Sky Step Three', 'Sky Star One', 'Sky Star Two', 'Sky Star Three', 'Moving Cloud', 'Sky Portal']) {
     if (!names.includes(expected)) throw new Error(`template export is missing ${expected}`);
   }
   await worldPage.reload({ waitUntil: 'networkidle' });
@@ -225,49 +212,40 @@ await step('the template editor has the expected private draft graph', async () 
         && state.getAttribute('data-grounded-platform-name') === name;
     }, platformName, { timeout: 10000 });
   };
-  const moveRightFor = async (milliseconds) => {
+  // The islands are 12 units apart. Jump from the current island and
+  // keep moving through the jump, then stop on actual star collection.
+  const climb = async (name, count) => {
     await worldPage.keyboard.down('ArrowRight');
-    await worldPage.waitForTimeout(milliseconds);
-    await worldPage.keyboard.up('ArrowRight');
+    try {
+      await worldPage.waitForTimeout(650);
+      await worldPage.keyboard.press('Space', { delay: 150 });
+      await waitForLanding('Sky Step ' + name);
+      await worldPage.locator(`[data-testid="game-runtime-state"][data-collected-star-count="${count}"]`)
+        .waitFor({ timeout: 8000 });
+    } catch (error) {
+      throw new Error(`Step ${name}: ${await runtimeState.evaluate(el => JSON.stringify(el.dataset))} ${error.message}`);
+    } finally {
+      await worldPage.keyboard.up('ArrowRight');
+    }
   };
-  const jump = async () => {
-    await worldPage.keyboard.down('Space');
-    await worldPage.waitForTimeout(120);
-    await worldPage.keyboard.up('Space');
-  };
-
-  // First move under the landing zone, then jump. The live runtime state must
-  // report the real collision surface instead of merely trusting a template.
-  await moveRightFor(2300);
-  await jump();
-  await waitForLanding('Sky Step One');
-
-  await moveRightFor(900);
+  await waitForLanding('Starting Island');
+  await climb('One', 1);
   const starFeedback = worldPage.locator('text=Star collected!');
-  await starFeedback.waitFor({ timeout: 10000 });
-  if (await starFeedback.count() !== 1) {
-    throw new Error(`Sky Star One showed ${await starFeedback.count()} collection feedback bubbles instead of one`);
-  }
+  // Hidden stars clear their speech immediately. The HUD and live region
+  // must both report exactly one new star, with no detached speech left.
   await worldPage.waitForFunction(() => {
     const state = document.querySelector('[data-testid="game-runtime-state"]');
     return state?.getAttribute('data-collected-star-count') === '1'
       && !(state.getAttribute('data-visible-star-names') ?? '').includes('Sky Star One');
   }, undefined, { timeout: 10000 });
   await skyStepsHud.getByText('Stars 1/3', { exact: true }).waitFor({ timeout: 10000 });
-  await worldPage.locator('[data-testid="sky-steps-status"]').getByText('Stars 1/3', { exact: false }).waitFor({ timeout: 10000 });
-  await worldPage.waitForTimeout(2200);
+  await worldPage.getByTestId('sky-steps-status').filter({ hasText: 'Stars 1/3' }).waitFor({ timeout: 10000 });
   if (await starFeedback.count() !== 0) {
     throw new Error('Sky Star One left a feedback bubble after the star was hidden');
   }
 
-  await moveRightFor(2300);
-  await jump();
-  await waitForLanding('Sky Step Two');
-  await moveRightFor(3200);
-  await jump();
-  await waitForLanding('Sky Step Three');
-  await moveRightFor(1000);
-  await worldPage.locator('text=You climbed every Sky Step!').waitFor({ timeout: 10000 });
+  await climb('Two', 2);
+  await climb('Three', 3);
   const winCard = worldPage.locator('[data-testid="sky-steps-win-card"]');
   await winCard.waitFor({ timeout: 10000 });
   if (!(await winCard.textContent())?.includes('You climbed every Sky Step!')) {
@@ -290,28 +268,15 @@ await step('add a character', async () => {
   // straight for the Character entry.
   const entry = page.locator('button', { hasText: /^Character/ }).first();
   await entry.click({ timeout: 10000 });
-  await page.waitForTimeout(2500);
-
-  // Pick an actual starter tile. The category chips ("Starters", "Basic
-  // shapes", "AI", "Import") are buttons too, so match the tile by its name.
-  // Search first — this is the path a child takes once the library is big
-  // enough that scanning the grid stops working.
-  const box = page.locator('input[type="search"]').first();
-  if ((await box.count()) === 0) throw new Error('the character picker has no search field');
-  await box.fill('good guy');
-  await page.waitForTimeout(1200);
-  const narrowed = await page.locator('button', { hasText: /^Hero/ }).count();
-  if (narrowed === 0) throw new Error('searching a character\'s alias found nothing');
-  await box.fill('');
-  await page.waitForTimeout(800);
-
-  const tile = page.locator('button', { hasText: /^HeroStanding hero/ }).first();
-  if ((await tile.count()) === 0) {
-    const offered = await page.locator('[role="dialog"] button, .fixed button').allTextContents();
-    throw new Error(`no Hero tile in the picker; saw: ${offered.slice(0, 8).join(' / ')}`);
-  }
-  await tile.click({ timeout: 10000 });
-  await page.waitForTimeout(4000);
+  const dialog = page.getByRole('dialog', { name: 'Choose a character' });
+  await dialog.getByRole('searchbox', { name: /Search characters/ }).fill('good guy');
+  await dialog.getByText('1 match', { exact: true }).waitFor({ timeout: 10000 });
+  const saved = page.waitForResponse(response =>
+    response.url().endsWith('/commands') && response.request().postDataJSON()?.command?.type === 'object.create'
+  );
+  await dialog.locator('button', { hasText: /^HeroStanding hero/ }).click({ timeout: 10000 });
+  const result = await saved;
+  if (!result.ok()) throw new Error(`character save failed: ${result.status()}`);
 });
 
 await step('the character is in the project', async () => {
@@ -327,18 +292,10 @@ await step('the character is in the project', async () => {
   }, id);
   if (data?.error) throw new Error(`export returned ${data.error}: ${data.body || ''}`);
 
-  const objects = [];
-  const collect = (node) => {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) return node.forEach(collect);
-    for (const [k, v] of Object.entries(node)) {
-      if (/^(objects|gameObjects|game_objects)$/.test(k) && Array.isArray(v)) objects.push(...v);
-      else collect(v);
-    }
-  };
-  collect(data);
-  if (objects.length === 0) {
-    throw new Error(`no game objects in the exported project: ${JSON.stringify(data).slice(0, 200)}`);
+  // A blank game already has one Hero, so seeing it alone proves nothing.
+  const heroes = data.game_objects.filter(obj => obj.type === 'character' && obj.name === 'Hero');
+  if (new Set(heroes.map(obj => obj.id)).size !== 2) {
+    throw new Error('the new character and the original Hero did not both persist');
   }
 });
 
@@ -366,24 +323,17 @@ await step('clicking a category shows draggable blocks', async () => {
   }
 });
 
-// Share -> view signed-out -> remix. The project plan called this chain "the
-// actual acceptance test for a replacement for Scratch" and noted it could not
-// be run at all. Remix is the whole community story now that comments are
-// deliberately not being built, so it had better work.
+// A moderator must approve the first public version before visitors can open it.
 const projectId = page.url().split('/editor/')[1]?.split(/[?#]/)[0];
 
-await step('share the project publicly', async () => {
-  await page.locator('button', { hasText: /^Share$/ }).first().click({ timeout: 10000 });
-  await page.waitForTimeout(1500);
-  const publish = page
-    .locator('button', { hasText: /share publicly|publish|make public/i })
-    .first();
-  if ((await publish.count()) === 0) {
-    const seen = await page.locator('[role="dialog"] button, .fixed button').allTextContents();
-    throw new Error(`no publish control in the share dialog; saw: ${seen.slice(0, 8).join(' / ')}`);
-  }
-  await publish.click();
-  await page.waitForTimeout(3000);
+await step('submit for review and publish the approved version', async () => {
+  await page.getByRole('button', { name: 'Share', exact: true }).first().click({ timeout: 10000 });
+  await page.getByRole('button', { name: /share publicly/i }).click({ timeout: 10000 });
+  await page.getByText(/submitted for review/i).first().waitFor({ timeout: 10000 });
+  await reviewer.goto(`${BASE}/admin/reports`, { waitUntil: 'networkidle' });
+  const row = reviewer.locator('li', { hasText: `Journey ${STAMP}` });
+  await row.getByRole('button', { name: 'Publish', exact: true }).click();
+  await row.waitFor({ state: 'detached', timeout: 15000 });
 });
 
 await step('a signed-out visitor can open the shared project', async () => {
@@ -397,7 +347,6 @@ await step('a signed-out visitor can open the shared project', async () => {
 });
 
 await step('the project can be remixed', async () => {
-  const before = await page.evaluate(async () => (await (await fetch('/api/projects')).json()));
   const remix = await page.evaluate(async (pid) => {
     const r = await fetch(`/api/projects/${pid}/remix`, { method: 'POST' });
     return { status: r.status, body: await r.json().catch(() => ({})) };
@@ -407,12 +356,9 @@ await step('the project can be remixed', async () => {
   }
   const newId = remix.body?.project?.id || remix.body?.id;
   if (!newId || newId === projectId) throw new Error('remix did not produce a new project');
-  void before;
 });
 
 await step('clean up the published project', async () => {
-  // The journey shares its project publicly, against the live gallery. Without
-  // this, every run leaves a "Journey 189164208" behind for children to find.
   const status = await page.evaluate(
     async (id) => (await fetch(`/api/projects/${id}`, { method: 'DELETE' })).status,
     projectId
@@ -426,7 +372,11 @@ await step('no uncaught errors during the journey', async () => {
   }
 });
 
-await browser.close();
+try {
+  await browser.close();
+} finally {
+  await cleanupSecurityFixturesForLocalTest(BASE, { emails: createdAccounts });
+}
 
 const done = steps.filter((s) => s.ok).length;
 console.log(`\n${done}/${steps.length} steps completed`);

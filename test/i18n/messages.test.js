@@ -41,6 +41,22 @@ const FULLY_TRANSLATED = new Set(['en', 'zh']);
 const isPendingKey = (k) =>
   PENDING_TRANSLATION_NAMESPACES.some((prefix) => k.startsWith(prefix));
 
+// The homepage uses a subset of the staged namespaces. Check those keys
+// directly from the page so adding a translation in English alone fails CI.
+const fs = require('node:fs');
+const path = require('node:path');
+const homeKeys = ['app/page.tsx', 'components/common/AppNav.tsx', 'components/worlds/StarterWorlds.tsx']
+  .flatMap(file => [...fs.readFileSync(path.join(__dirname, '../..', file), 'utf8')
+    .matchAll(/\bt\('((?:home\.[^']+|learn\.stepsCount|privacy\.title))'\)/g)].map(match => match[1]));
+eq(homeKeys.includes('home.hero.subtitle'), true, 'homepage checks include the hero');
+const slots = value => (value.match(/\{\w+\}/g) || []).sort().join(' ');
+for (const locale of LOCALES) {
+  const broken = [...new Set(homeKeys)].filter(key =>
+    !MESSAGES[locale][key] || slots(MESSAGES[locale][key]) !== slots(MESSAGES.en[key])
+  );
+  eq(broken.length, 0, `${locale}: homepage messages and placeholders ${broken.join(', ')}`);
+}
+
 const worldKeys = baseKeys.filter((key) => key.startsWith('worlds.'));
 eq(worldKeys.length > 0, true, 'the World Builder catalog has keys');
 const playerHintKeys = ['player.controls', 'player.jump'];

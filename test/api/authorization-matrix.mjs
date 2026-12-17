@@ -8,12 +8,7 @@ const stamp = `${Date.now().toString(36)}-${process.pid}`;
 /**
  * The active platformer template, resolved rather than hardcoded.
  *
- * This file pinned `templateVersion: 1` until 2026-08-27. Sky Steps v2 marked
- * that entry `active: false`, so every world-creation call here began returning
- * 422 "Unknown template" and the entire authorization matrix stopped running —
- * undetected, because this suite is reachable from no CI aggregator. Reading
- * the version from the catalog means the next version bump cannot silently
- * disable the matrix again.
+ * Keep the catalog in sync with the version used by world creation.
  */
 const { listActiveWorldTemplates } = await import('../.build/lib/worlds/templates.js');
 const activeTemplate = listActiveWorldTemplates().find((t) => t.id === 'platformer');
@@ -57,8 +52,8 @@ async function json(response) {
   return response.json().catch(() => ({}));
 }
 
-async function expectStatus(client, label, path, method = 'GET', body, expected = [200]) {
-  const response = await client.request(path, { method, body });
+async function expectStatus(client, label, path, method = 'GET', body, expected = [200], headers) {
+  const response = await client.request(path, { method, body, headers });
   if (!expected.includes(response.status)) {
     const details = JSON.stringify(await json(response));
     assert.fail(
@@ -129,6 +124,19 @@ async function loadProject(client, projectId) {
   return (await json(response)).project;
 }
 
+// Give every caller, including a denied caller, a valid write envelope. This
+// isolates the authorization decision from missing or stale revision errors.
+function projectWriter(projectOwner, projectId) {
+  return async (client, label, path, method, body, expected) => {
+    const { revision } = await loadProject(projectOwner, projectId);
+    assert.ok(Number.isSafeInteger(revision) && revision >= 0);
+    return expectStatus(client, label, path, method, body, expected, {
+      'Idempotency-Key': randomUUID(),
+      'If-Match': `"${revision}"`,
+    });
+  };
+}
+
 console.log(`\nauthorization matrix against ${BASE}\n`);
 await signUp(owner, 'owner');
 await signUp(stranger, 'stranger');
@@ -141,6 +149,9 @@ await expectStatus(anonymous, 'anonymous project creation', '/api/projects', 'PO
 const ownerProjectId = await importProject(owner, 'owner', 1);
 const guestProjectId = await importProject(guest, 'guest', 1);
 const strangerProjectId = await importProject(stranger, 'stranger', 2);
+const writeOwner = projectWriter(owner, ownerProjectId);
+const writeGuest = projectWriter(guest, guestProjectId);
+const writeStranger = projectWriter(stranger, strangerProjectId);
 const createdOwner = await expectStatus(owner, 'create project', '/api/projects', 'POST', {
   title: `owner create ${stamp}`,
   description: 'created through project collection',
@@ -233,18 +244,18 @@ for (const path of [`/projects/${ownerProjectId}`, `/play/${ownerProjectId}`, `/
   await expectStatus(anonymous, `anonymous page ${path}`, path, 'GET', undefined, [404]);
 }
 
-await expectStatus(owner, 'rename owned project', `/api/projects/${ownerProjectId}`, 'PATCH', {
+await writeOwner(owner, 'rename owned project', `/api/projects/${ownerProjectId}`, 'PATCH', {
   title: `owner renamed ${stamp}`,
 }, [200]);
-await expectStatus(guest, 'rename guest-owned project', `/api/projects/${guestProjectId}`, 'PATCH', {
+await writeGuest(guest, 'rename guest-owned project', `/api/projects/${guestProjectId}`, 'PATCH', {
   title: `guest renamed ${stamp}`,
 }, [200]);
-await expectStatus(stranger, 'rename someone else project', `/api/projects/${ownerProjectId}`, 'PATCH', {
+await writeOwner(stranger, 'rename someone else project', `/api/projects/${ownerProjectId}`, 'PATCH', {
   title: 'forged stranger title', owner_id: randomUUID(), profileId: randomUUID(), role: 'admin',
 }, [404]);
-await expectStatus(anonymous, 'anonymous rename', `/api/projects/${ownerProjectId}`, 'PATCH', {
+await writeOwner(anonymous, 'anonymous rename', `/api/projects/${ownerProjectId}`, 'PATCH', {
   title: 'forged anonymous title', owner_id: randomUUID(), role: 'admin',
-}, [404]);
+}, [401]);
 
 const ownerGraph = await loadProject(owner, ownerProjectId);
 const guestGraph = await loadProject(guest, guestProjectId);
@@ -261,33 +272,39 @@ await expectStatus(guest, 'read guest-owned object', `/api/game-objects/${guestO
 await expectStatus(stranger, 'read another private object', `/api/game-objects/${ownerObject.id}`, 'GET', undefined, [404]);
 await expectStatus(anonymous, 'anonymous private object read', `/api/game-objects/${ownerObject.id}`, 'GET', undefined, [404]);
 
-await expectStatus(owner, 'edit owned object', `/api/game-objects/${ownerObject.id}`, 'PATCH', { color: '#123456' }, [200]);
-await expectStatus(guest, 'edit guest-owned object', `/api/game-objects/${guestObject.id}`, 'PATCH', { color: '#654321' }, [200]);
-await expectStatus(stranger, 'cross-project object edit', `/api/game-objects/${ownerObject.id}`, 'PATCH', {
+await writeOwner(owner, 'edit owned object', `/api/game-objects/${ownerObject.id}`, 'PATCH', { color: '#123456' }, [200]);
+await writeGuest(guest, 'edit guest-owned object', `/api/game-objects/${guestObject.id}`, 'PATCH', { color: '#654321' }, [200]);
+await writeOwner(stranger, 'cross-project object edit', `/api/game-objects/${ownerObject.id}`, 'PATCH', {
   color: '#000000', projectId: strangerProjectId, owner_id: randomUUID(),
 }, [404]);
-await expectStatus(anonymous, 'anonymous object edit', `/api/game-objects/${ownerObject.id}`, 'PATCH', { color: '#000000' }, [404]);
+await writeOwner(anonymous, 'anonymous object edit', `/api/game-objects/${ownerObject.id}`, 'PATCH', { color: '#000000' }, [401]);
 
-await expectStatus(owner, 'save owned blocks', `/api/game-objects/${ownerObject.id}/logic-blocks`, 'PUT', {
+await writeOwner(owner, 'save owned blocks', `/api/game-objects/${ownerObject.id}/logic-blocks`, 'PUT', {
   blocks: [{ block_type: 'on_start' }, { block_type: 'move', inputs: { steps: 4 } }],
 }, [200]);
-await expectStatus(stranger, 'overwrite another project blocks', `/api/game-objects/${ownerObject.id}/logic-blocks`, 'PUT', {
+await writeOwner(stranger, 'overwrite another project blocks', `/api/game-objects/${ownerObject.id}/logic-blocks`, 'PUT', {
   blocks: [{ block_type: 'game_over' }], projectId: strangerProjectId,
 }, [404]);
-await expectStatus(anonymous, 'anonymous block overwrite', `/api/game-objects/${ownerObject.id}/logic-blocks`, 'PUT', {
+await writeOwner(anonymous, 'anonymous block overwrite', `/api/game-objects/${ownerObject.id}/logic-blocks`, 'PUT', {
   blocks: [],
-}, [404]);
+}, [401]);
 
-await expectStatus(stranger, 'establish owned order', '/api/game-objects/reorder', 'POST', {
+await writeStranger(stranger, 'establish owned order', '/api/game-objects/reorder', 'POST', {
   sceneId: strangerScene.id,
   orderedIds: [strangerObject1.id, strangerObject0.id],
 }, [200]);
 const beforeCrossProjectOrder = (await loadProject(stranger, strangerProjectId))
   .scenes[0].game_objects.map((object) => object.id);
-await expectStatus(owner, 'cross-project reorder attempt', '/api/game-objects/reorder', 'POST', {
+// This scene is owned by the caller. Its object set must match exactly.
+const invalidOrder = await writeOwner(owner, 'cross-project reorder attempt', '/api/game-objects/reorder', 'POST', {
   sceneId: ownerScene.id,
   orderedIds: [strangerObject0.id],
   projectId: ownerProjectId,
+}, [422]);
+assert.equal((await json(invalidOrder)).error, 'handler_failed');
+await writeOwner(stranger, 'reorder another project scene', '/api/game-objects/reorder', 'POST', {
+  sceneId: ownerScene.id,
+  orderedIds: [ownerObject.id],
 }, [404]);
 const afterCrossProjectOrder = (await loadProject(stranger, strangerProjectId))
   .scenes[0].game_objects.map((object) => object.id);
@@ -297,25 +314,25 @@ assert.deepEqual(
   'an object from another project was reordered through an owned scene'
 );
 
-await expectStatus(owner, 'create scene', '/api/scenes', 'POST', {
+await writeOwner(owner, 'create scene', '/api/scenes', 'POST', {
   projectId: ownerProjectId,
   name: 'Second scene',
 }, [200]);
-await expectStatus(stranger, 'create scene in another project', '/api/scenes', 'POST', {
+await writeOwner(stranger, 'create scene in another project', '/api/scenes', 'POST', {
   projectId: ownerProjectId,
   name: 'Intrusion', owner_id: randomUUID(),
 }, [404]);
-await expectStatus(anonymous, 'anonymous scene creation', '/api/scenes', 'POST', {
+await writeOwner(anonymous, 'anonymous scene creation', '/api/scenes', 'POST', {
   projectId: ownerProjectId,
   name: 'Intrusion',
-}, [404]);
+}, [401]);
 const ownerAfterScene = await loadProject(owner, ownerProjectId);
 const secondScene = ownerAfterScene.scenes.find((scene) => scene.id !== ownerScene.id);
 assert.ok(secondScene, 'owner scene creation did not persist');
-await expectStatus(owner, 'edit owned scene', `/api/scenes/${secondScene.id}`, 'PATCH', { name: 'Renamed scene' }, [200]);
-await expectStatus(stranger, 'edit another project scene', `/api/scenes/${secondScene.id}`, 'PATCH', { name: 'Intrusion' }, [404]);
-await expectStatus(anonymous, 'anonymous scene edit', `/api/scenes/${secondScene.id}`, 'PATCH', { name: 'Intrusion' }, [404]);
-await expectStatus(owner, 'delete owned scene', `/api/scenes/${secondScene.id}`, 'DELETE', undefined, [200]);
+await writeOwner(owner, 'edit owned scene', `/api/scenes/${secondScene.id}`, 'PATCH', { name: 'Renamed scene' }, [200]);
+await writeOwner(stranger, 'edit another project scene', `/api/scenes/${secondScene.id}`, 'PATCH', { name: 'Intrusion' }, [404]);
+await writeOwner(anonymous, 'anonymous scene edit', `/api/scenes/${secondScene.id}`, 'PATCH', { name: 'Intrusion' }, [401]);
+await writeOwner(owner, 'delete owned scene', `/api/scenes/${secondScene.id}`, 'DELETE', undefined, [200]);
 
 await expectStatus(owner, 'export owned project', `/api/projects/${ownerProjectId}/export`, 'GET', undefined, [200]);
 await expectStatus(guest, 'export guest-owned project', `/api/projects/${guestProjectId}/export`, 'GET', undefined, [200]);
@@ -380,8 +397,8 @@ for (const project of explore.projects) {
 
 await expectStatus(stranger, 'delete another project', `/api/projects/${ownerProjectId}`, 'DELETE', undefined, [404]);
 await expectStatus(anonymous, 'anonymous project delete', `/api/projects/${ownerProjectId}`, 'DELETE', undefined, [404]);
-await expectStatus(stranger, 'delete another object', `/api/game-objects/${ownerObject.id}`, 'DELETE', undefined, [404]);
-await expectStatus(anonymous, 'anonymous object delete', `/api/game-objects/${ownerObject.id}`, 'DELETE', undefined, [404]);
+await writeOwner(stranger, 'delete another object', `/api/game-objects/${ownerObject.id}`, 'DELETE', undefined, [404]);
+await writeOwner(anonymous, 'anonymous object delete', `/api/game-objects/${ownerObject.id}`, 'DELETE', undefined, [401]);
 
 for (const [client, projectId] of [
   [owner, createdOwnerId],

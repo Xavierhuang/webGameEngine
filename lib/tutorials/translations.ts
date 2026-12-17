@@ -165,6 +165,28 @@ const LEVEL_LABELS_BY_LOCALE: Record<string, Record<TutorialLevel, string>> = {
   zh: { first: '从这里开始', easy: '简单', medium: '稍难一点' },
 };
 
+// Card titles are also shown on the homepage. Keep partial translations
+// separate from the fully translated lesson tables checked by the catalog tests.
+const FEATURED_TITLES: Record<string, Table> = {
+  es: { 'first-game.title': 'Crea tu primer juego', 'collect-coins.title': 'Recoge las monedas', 'talk-to-ai.title': 'Crea un personaje que te responda' },
+  fr: { 'first-game.title': 'Crée ton premier jeu', 'collect-coins.title': 'Ramasse les pièces', 'talk-to-ai.title': 'Crée un personnage qui te répond' },
+  pt: { 'first-game.title': 'Crie seu primeiro jogo', 'collect-coins.title': 'Colete as moedas', 'talk-to-ai.title': 'Crie um personagem que responde' },
+  de: { 'first-game.title': 'Baue dein erstes Spiel', 'collect-coins.title': 'Sammle die Münzen', 'talk-to-ai.title': 'Baue eine Figur, die dir antwortet' },
+  ja: { 'first-game.title': 'はじめてのゲーム作り', 'collect-coins.title': 'コインを集めよう', 'talk-to-ai.title': '返事をするキャラクターを作ろう' },
+  ar: { 'first-game.title': 'اصنع لعبتك الأولى', 'collect-coins.title': 'اجمع العملات', 'talk-to-ai.title': 'اصنع شخصية تردّ عليك' },
+  hi: { 'first-game.title': 'अपना पहला गेम बनाएँ', 'collect-coins.title': 'सिक्के जमा करें', 'talk-to-ai.title': 'जवाब देने वाला किरदार बनाएँ' },
+  id: { 'first-game.title': 'Buat game pertamamu', 'collect-coins.title': 'Kumpulkan koin', 'talk-to-ai.title': 'Buat karakter yang bisa menjawabmu' },
+  it: { 'first-game.title': 'Crea il tuo primo gioco', 'collect-coins.title': 'Raccogli le monete', 'talk-to-ai.title': 'Crea un personaggio che ti risponde' },
+  ko: { 'first-game.title': '첫 게임 만들기', 'collect-coins.title': '동전 모으기', 'talk-to-ai.title': '대답하는 캐릭터 만들기' },
+  nl: { 'first-game.title': 'Maak je eerste game', 'collect-coins.title': 'Verzamel de munten', 'talk-to-ai.title': 'Maak een personage dat antwoord geeft' },
+  pl: { 'first-game.title': 'Stwórz swoją pierwszą grę', 'collect-coins.title': 'Zbieraj monety', 'talk-to-ai.title': 'Stwórz postać, która ci odpowie' },
+  ru: { 'first-game.title': 'Создай свою первую игру', 'collect-coins.title': 'Собери монеты', 'talk-to-ai.title': 'Создай персонажа, который тебе ответит' },
+  sv: { 'first-game.title': 'Skapa ditt första spel', 'collect-coins.title': 'Samla mynt', 'talk-to-ai.title': 'Skapa en figur som svarar dig' },
+  tr: { 'first-game.title': 'İlk oyununu yap', 'collect-coins.title': 'Altınları topla', 'talk-to-ai.title': 'Sana cevap veren bir karakter yap' },
+  uk: { 'first-game.title': 'Створи свою першу гру', 'collect-coins.title': 'Збери монети', 'talk-to-ai.title': 'Створи персонажа, який тобі відповість' },
+  vi: { 'first-game.title': 'Tạo trò chơi đầu tiên', 'collect-coins.title': 'Thu thập tiền xu', 'talk-to-ai.title': 'Tạo nhân vật có thể trả lời bạn' },
+};
+
 const TABLES: Record<string, Table> = { zh };
 
 /** Level label for a locale, falling back to the English catalog label. */
@@ -174,7 +196,7 @@ export function levelLabel(level: TutorialLevel, locale: string, fallback: strin
 
 /** A copy of `tutorial` with every translated field overlaid. English is returned untouched. */
 export function localizeTutorial(tutorial: Tutorial, locale: string): Tutorial {
-  const table = TABLES[locale];
+  const table = TABLES[locale] ?? FEATURED_TITLES[locale];
   if (!table) return tutorial;
   const pick = (key: string, fallback: string | undefined) => table[key] ?? fallback;
   return {

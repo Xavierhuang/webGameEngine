@@ -34,7 +34,7 @@
   padding-block: clamp(3rem, 4.2vw, 4.5rem) clamp(4.5rem, 6.2vw, 6.5rem);
 }
 
-.intro { position: relative; z-index: 1; }
+.intro { position: relative; z-index: 1; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .intro h1 {
   font-size: clamp(3.2rem, 5.75vw, 5.1rem);
   line-height: 1.01;
@@ -42,7 +42,8 @@
   letter-spacing: -.035em;
 }
 
-.intro h1 span { display: table; color: var(--purple); position: relative; }
+.intro h1 span { display: block; width: fit-content; max-width: 100%; color: var(--purple); position: relative; }
+.intro h1:lang(ar), .intro h1:lang(hi) { line-height: 1.25; letter-spacing: normal; }
 .swash { position: absolute; bottom: -.16em; left: 1%; width: 96%; height: .24em; z-index: -1; }
 .rays { position: absolute; width: .62em; top: .03em; inset-inline-end: -.77em; }
 .intro p {
@@ -88,7 +89,7 @@
 .primary:hover { background: #6235de; transform: translateY(-2px); }
 .secondary:hover { background: #f9f6ff; transform: translateY(-2px); }
 .primary:active, .secondary:active { transform: translateY(3px); box-shadow: none; }
-.perks { margin-block-start: 1.52rem; gap: 1.4rem; font-size: .94rem; color: var(--muted); font-weight: 750; }
+.perks { margin-block-start: 1.52rem; gap: 1.4rem; flex-wrap: wrap; font-size: .94rem; color: var(--muted); font-weight: 750; }
 .perks span { gap: .42rem; }
 .perks svg { color: #079968; }
 .scene { position: relative; width: 105%; pointer-events: none; }
@@ -177,7 +178,8 @@
   .intro h1 span, .intro p { margin-inline: auto; }
   .intro p { max-width: 26rem; font-size: 1.1rem; margin-top: 1.4rem; }
   .actions, .perks { justify-content: center; }
-  .actions { margin-top: 1.35rem; gap: .8rem; flex-wrap: nowrap; }
+  .actions { margin-top: 1.35rem; gap: .8rem; }
+  .actions a { min-width: 0; flex: 0 1 auto; }
   .primary, .secondary { padding-inline: 1rem; font-size: 1rem; }
   .perks { margin-top: 1.2rem; font-size: .9rem; }
   .scene { width: min(100%, 490px); margin: 1.75rem 0 0; }

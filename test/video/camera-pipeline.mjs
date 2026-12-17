@@ -15,9 +15,10 @@
  *   node test/video/camera-pipeline.mjs [baseUrl]
  */
 
+import { assertLocalBaseUrl } from '../helpers/local-base-url.mjs';
 import { chromium } from 'playwright';
 
-const BASE = (process.argv[2] || 'http://localhost:3100').replace(/\/$/, '');
+const BASE = assertLocalBaseUrl(process.argv[2] || 'http://localhost:3100');
 
 let passed = 0;
 let failed = 0;

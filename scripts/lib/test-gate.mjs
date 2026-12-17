@@ -32,9 +32,13 @@ export function run(command, args) {
       // courtesy.
       try { process.stdout.write(chunk); } catch { /* downstream closed */ }
     });
-    process.stdout.on('error', () => {});
+    const ignoreClosedPipe = () => {};
+    process.stdout.on('error', ignoreClosedPipe);
     child.stdout.on('error', () => {});
-    child.on('close', (code) => resolve({ code, stdout }));
+    child.on('close', (code) => {
+      process.stdout.off('error', ignoreClosedPipe);
+      resolve({ code, stdout });
+    });
   });
 }
 

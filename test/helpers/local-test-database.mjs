@@ -40,7 +40,24 @@ async function withApprovedConnection(
   }
 }
 
-/** Test-only publication bridge until Task 8 provides the production workflow. */
+/** Set up consenting author and reviewer accounts in the isolated journey. */
+export async function prepareJourneyAccounts(baseUrl, author, reviewer, options = {}) {
+  return withApprovedConnection(baseUrl, async (connection) => {
+    const [authorResult] = await connection.execute(
+      'UPDATE profiles p JOIN users u ON p.user_id = u.id SET p.can_share = 1, p.parental_approval = 1 WHERE u.email = ?',
+      [author]
+    );
+    const [reviewerResult] = await connection.execute(
+      "UPDATE profiles p JOIN users u ON p.user_id = u.id SET p.role = 'admin' WHERE u.email = ?",
+      [reviewer]
+    );
+    if (authorResult.affectedRows !== 1 || reviewerResult.affectedRows !== 1) {
+      throw new Error('Expected one author and one reviewer in the local test database');
+    }
+  }, options);
+}
+
+/** Test-only publication bridge for isolated access checks. */
 export async function publishProjectForLocalTest(baseUrl, projectId, options = {}) {
   return withApprovedConnection(baseUrl, async (connection) => {
     const [result] = await connection.execute(
@@ -99,6 +116,12 @@ export async function cleanupSecurityFixturesForLocalTest(
 
         if (profileIds.length > 0) {
           const profilePlaceholders = profileIds.map(() => '?').join(', ');
+          for (const table of ['project_commands', 'editing_sessions', 'project_play_snapshots']) {
+            await connection.execute(
+              `DELETE FROM ${table} WHERE project_id IN (SELECT id FROM projects WHERE owner_id IN (${profilePlaceholders}))`,
+              profileIds
+            );
+          }
           await connection.execute(
             `DELETE FROM projects WHERE owner_id IN (${profilePlaceholders})`,
             profileIds

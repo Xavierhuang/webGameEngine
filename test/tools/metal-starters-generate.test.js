@@ -319,6 +319,21 @@ fi
     return concurrentDirectories.filter((directory) => fs.existsSync(directory));
   }
 
+  // The shell writes its acquisition marker *before* it stops. A SIGCONT
+  // sent between those operations is lost, leaving the publisher suspended.
+  async function resumeAfterLock(child) {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const { stdout } = await execFileAsync('ps', ['-p', String(child.pid), '-o', 'state=']);
+      if (stdout.trim().startsWith('T')) {
+        assert.equal(child.kill('SIGCONT'), true);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`publisher ${child.pid} did not stop after acquiring its lock`);
+  }
+
   async function waitForFile(file) {
     const deadline = Date.now() + 2000;
     while (!fs.existsSync(file)) {
@@ -410,19 +425,19 @@ fi
         secondAcquireLog, 1, secondWaitLog
       );
       if (secondInitialState === 'acquired') {
-        assert.equal(first.child.kill('SIGCONT'), true);
-        assert.equal(second.child.kill('SIGCONT'), true);
+        await resumeAfterLock(first.child);
+        await resumeAfterLock(second.child);
         await Promise.all([waitForFile(firstWaitLog), waitForFile(secondWaitLog)]);
         killProcessGroup(first.child);
         killProcessGroup(second.child);
       } else {
-        assert.equal(first.child.kill('SIGCONT'), true);
+        await resumeAfterLock(first.child);
         await waitForLineCount(firstAcquireLog, 2);
-        assert.equal(first.child.kill('SIGCONT'), true);
+        await resumeAfterLock(first.child);
         await waitForLineCount(secondAcquireLog, 1);
-        assert.equal(second.child.kill('SIGCONT'), true);
+        await resumeAfterLock(second.child);
         await waitForLineCount(secondAcquireLog, 2);
-        assert.equal(second.child.kill('SIGCONT'), true);
+        await resumeAfterLock(second.child);
       }
 
       const results = await Promise.all([first.completion, second.completion]);
@@ -683,7 +698,7 @@ fi
         '--character', 'robot', '--output-dir', outputDirectory,
       ], { env: { METAL_STARTERS_LOCK_WAIT_LOG: waitLog } });
       await waitForFile(waitLog);
-      assert.equal(first.child.kill('SIGCONT'), true);
+      await resumeAfterLock(first.child);
       const [firstResult, secondResult] = await Promise.all([first.completion, second]);
       assert.deepEqual(
         [firstResult.code, secondResult.code],

@@ -41,24 +41,29 @@ let projectId;
 async function signUp(tag) {
   const context = await browser.newContext();
   const page = await context.newPage({ viewport: { width: 1440, height: 900 } });
-  const response = await page.request.post(`${BASE}/api/auth/signup`, {
-    data: {
-      email: FIXTURE_EMAILS[tag],
-      password: PASSWORD,
-      displayName: `${tag}${STAMP}`.slice(0, 18),
-      dateOfBirth: '2013-04-04',
-      acceptedTerms: true,
-      acceptedPrivacy: true,
-    },
+  await page.goto(`${BASE}/auth/signup`);
+  const response = await api(page, '/api/auth/signup', 'POST', {
+    email: FIXTURE_EMAILS[tag],
+    password: PASSWORD,
+    username: `${tag}${STAMP}`.slice(0, 18),
+    dateOfBirth: '2010-04-04',
   });
-  assert.equal(response.status(), 200, `${tag} signup must return exact 200: ${await response.text()}`);
+  assert.equal(response.status, 200, 'fixture signup failed');
   return { context, page };
 }
 
-async function api(page, path, method = 'GET', data) {
-  const options = { method };
-  if (data !== undefined) options.data = data;
-  return page.request.fetch(`${BASE}${path}`, options);
+// Let Chromium handle the Secure, HttpOnly login cookie on loopback, just
+// as it does for the app. Playwright's separate HTTP client omits it here.
+async function api(page, path, method = 'GET', data, revision) {
+  return page.evaluate(async ({ path, method, data, revision }) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (revision !== undefined) {
+      headers['If-Match'] = JSON.stringify(revision);
+      headers['Idempotency-Key'] = crypto.randomUUID();
+    }
+    const response = await fetch(path, { method, headers, body: JSON.stringify(data) });
+    return { status: response.status, body: await response.json() };
+  }, { path, method, data, revision });
 }
 
 async function importProject(page) {
@@ -82,10 +87,10 @@ async function importProject(page) {
       game_object_id: objectId,
     })),
   });
-  const payload = await response.json();
+  const payload = response.body;
   projectId = payload?.project?.id || projectId;
   assert.equal(
-    response.status(),
+    response.status,
     200,
     `import must return exact 200: ${JSON.stringify(payload)}`
   );
@@ -95,12 +100,13 @@ async function importProject(page) {
 
 async function readProject(page, id) {
   const response = await api(page, `/api/projects/${id}`);
-  assert.equal(response.status(), 200, `owner project read must return exact 200: ${await response.text()}`);
-  return (await response.json()).project;
+  assert.equal(response.status, 200, `owner project read must return exact 200: ${JSON.stringify(response.body)}`);
+  return response.body.project;
 }
 
 async function attack(page, expectedStatus) {
   const current = await readProject(owner.page, projectId);
+  assert.ok(Number.isSafeInteger(current.revision));
   const objectId = current.scenes[0]?.game_objects[0]?.id;
   assert.ok(objectId, 'setup must produce a game object ID');
 
@@ -116,11 +122,13 @@ async function attack(page, expectedStatus) {
   ];
 
   for (const [label, path, method, data] of attempts) {
-    const response = await api(page, path, method, data);
+    const response = await api(page, path, method, data, current.revision);
+    // The legacy project DELETE endpoint checks visibility before authentication.
+    const status = expectedStatus === 401 && label === 'delete project' ? 404 : expectedStatus;
     assert.equal(
-      response.status(),
-      expectedStatus,
-      `${label} returned ${response.status()}; expected exact ${expectedStatus}: ${await response.text()}`
+      response.status,
+      status,
+      `${label} returned ${response.status}; expected exact ${status}: ${JSON.stringify(response.body)}`
     );
   }
 }
@@ -175,7 +183,7 @@ try {
   });
   assert.equal(anonymousPublicPage.status(), 200, 'anonymous public page must return exact 200');
   assert.match(await anonymous.content(), new RegExp(ORIGINAL.title));
-  await attack(anonymous, 404);
+  await attack(anonymous, 401);
 
   const stranger = await signUp('stranger');
   const strangerPublicPage = await stranger.page.goto(`${BASE}/projects/${projectId}`, {

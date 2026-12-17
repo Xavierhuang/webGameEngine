@@ -32,11 +32,18 @@ npm run lint        # must be zero; the build enforces it
 npm run smoke       # loads every page in real Chromium
 npm run a11y        # accessibility checks in real Chromium
 npm run test:visual # renders real starter models and measures their pixels
-npm run test:journey # signs up and builds a game in a real browser
+npm run test:browser -- http://localhost:3456  # full browser and API gate
+npm run test:journey -- http://localhost:3456  # creator journey only
 ```
 
-`test:journey` needs a local server and database and creates a real account, so
-it is local-only — do not point it at production.
+The browser gate runs against a loopback server and a migrated local MySQL
+database named `gameengine_test`. Set `MYSQL_DATABASE=gameengine_test` for both
+the server and tests. Run `npm run seed:examples` on that database and start
+the server with `FEATURE_FLAG_CREATION_AI=true` and mail delivery disabled.
+The suites create test accounts, including a local moderator. The journey
+covers signup, Sky Steps, adding a character, blocks, review, publication,
+signed-out access and remixing. The camera check uses Chromium's simulated
+capture device. See `.github/workflows/ci.yml` for the full setup.
 
 **Every block a child can drag is checked to actually do something.**
 `test:palette-coverage` asserts each of the 128 blocks resolves to an
@@ -318,21 +325,14 @@ What that still cannot answer is calibration: whether the noise floor and
 sensitivity feel right for a hand waving in a real room. That needs a person
 with a real camera.
 - **Sounds are synthesized**, not recorded. Kids can record their own instead.
-- **19 languages, 12 of them not natively reviewed.** The original seven (en,
-  zh, es, fr, pt, de, ja) are inline in `messages.ts`; the other twelve live one
-  per file in `lib/i18n/locales/` and each carries the header *"Not natively
-  reviewed. Complete and placeholder-safe, not yet idiomatic."* That is
-  machine-translated UI in front of children until a native speaker reads it.
-  RTL is wired (`lib/i18n/direction.ts`, applied in `app/layout.tsx`) but no
-  test renders an RTL layout. Block labels and toolbox categories are translated
-  in all of them (121 blocks; the maths operators — `%1 + %2`, `sin`, `ln` — are
-  deliberately left as symbols, as Scratch leaves them). Dropdown choices
-  (`up arrow`, `ghost`, drum and instrument names) and the editor chrome are
-  translated too. Still English: **default field values** like `score` and
-  `message1`, which are starting points a child renames rather than labels, and
-  — intentionally — the privacy policy and tutorial prose, because
-  machine-translating a legal document is worse than not doing it. Scratch ships 70+ languages via a volunteer translation community; that
-  is a contributor problem, not an engineering one.
+- **19 interface languages.** The browser gate switches through each language,
+  checks the homepage and menu at three screen widths, and verifies Arabic
+  right-to-left scrolling and persistence. The catalog tests check homepage
+  messages, placeholders, block labels and toolbox categories. English and
+  Chinese have the most complete catalogs. Other languages still use English
+  for some editor controls, account pages, policies and tutorial instructions.
+  The twelve languages in `lib/i18n/locales/` and new translations still need
+  native-speaker review before a wider rollout.
 - **No error monitoring.** Failures surface in `journalctl -u lingplay`.
 - **The React Compiler rules are off in twelve files.** All 67 violations have
   been read individually; two were real defects and are fixed (an impure

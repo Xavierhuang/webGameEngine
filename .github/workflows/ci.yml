@@ -208,7 +208,7 @@ jobs:
             curl -sf -o /dev/null http://localhost:3456 && break
             sleep 2
           done
-          node scripts/browser-gate.mjs http://localhost:3456
+          npm run test:browser -- http://localhost:3456
       # Aimed at classrooms, where accessibility is often a procurement
       # requirement. These are the mechanical checks a machine can make
       # honestly — not a substitute for testing with a screen-reader user.

@@ -18,7 +18,7 @@ function fakeConnector() {
         async rollback() { statements.push('rollback'); },
         async execute(sql) {
           statements.push(sql.replace(/\s+/g, ' ').trim());
-          if (/^UPDATE projects/.test(sql.trim())) return [{ affectedRows: 1 }];
+          if (/^UPDATE (projects|profiles)/.test(sql.trim())) return [{ affectedRows: 1 }];
           if (/^SELECT visibility/.test(sql.trim())) {
             return [[{ visibility: 'public', moderation_status: 'published' }]];
           }
@@ -37,6 +37,7 @@ test('database helper exposes only gated high-level mutations', async () => {
   const helper = await loadHelper();
   assert.deepEqual(Object.keys(helper).sort(), [
     'cleanupSecurityFixturesForLocalTest',
+    'prepareJourneyAccounts',
     'publishProjectForLocalTest',
   ]);
   assert.equal('withLocalTestDatabase' in helper, false);
@@ -45,8 +46,9 @@ test('database helper exposes only gated high-level mutations', async () => {
 });
 
 test('every database mutator rejects unsafe targets before connecting', async () => {
-  const { cleanupSecurityFixturesForLocalTest, publishProjectForLocalTest } = await loadHelper();
+  const { cleanupSecurityFixturesForLocalTest, prepareJourneyAccounts, publishProjectForLocalTest } = await loadHelper();
   const operations = [
+    (baseUrl, options) => prepareJourneyAccounts(baseUrl, 'child@example.test', 'mod@example.test', options),
     (baseUrl, options) => publishProjectForLocalTest(baseUrl, 'project-id', options),
     (baseUrl, options) => cleanupSecurityFixturesForLocalTest(
       baseUrl,
@@ -71,8 +73,14 @@ test('every database mutator rejects unsafe targets before connecting', async ()
 });
 
 test('high-level mutators always close approved local connections', async () => {
-  const { cleanupSecurityFixturesForLocalTest, publishProjectForLocalTest } = await loadHelper();
+  const { cleanupSecurityFixturesForLocalTest, prepareJourneyAccounts, publishProjectForLocalTest } = await loadHelper();
   const env = { MYSQL_HOST: '127.0.0.1', MYSQL_DATABASE: 'gameengine_test' };
+
+  const accounts = fakeConnector();
+  await prepareJourneyAccounts('http://localhost:3100', 'child@example.test', 'mod@example.test', {
+    env, connect: accounts.connect,
+  });
+  assert.deepEqual(accounts.counts(), { connects: 1, closes: 1 });
 
   const publish = fakeConnector();
   await publishProjectForLocalTest('http://localhost:3100', 'project-id', {
